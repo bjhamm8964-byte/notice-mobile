@@ -257,4 +257,31 @@ document.addEventListener('paste',async e=>{
 },true);
 // END NOTICE DESKTOP UI V2
 
+
+// Explicitly replace a desktop draft with the selected day's published cloud draft.
+(function(){
+ if(viewer)return;
+ const button=document.createElement('button');button.id='refreshCloud';button.type='button';button.textContent='读取云端草稿';
+ $('dateInfo').before(button);
+ button.onclick=async()=>{
+  if(noticeBusy())return;
+  if(!connection)return $('connect').click();
+  if(!confirm('用所选日期的云端已发布内容替换当前草稿？未发布的修改请先导出备份。'))return;
+  const date=activeDate,generation=dateGeneration,url=connection.url,token=connection.token,signature=JSON.stringify(draft);
+  pending=true;button.disabled=true;say('正在读取 '+date+' 的云端草稿…');
+  const unchanged=()=>activeDate===date&&dateGeneration===generation&&connection?.url===url&&connection?.token===token&&JSON.stringify(draft)===signature;
+  try{
+   const result=await request('draft',{date});
+   if(!unchanged())throw Error('读取期间日期、连接或本机内容发生变化，请重新读取');
+   if(!result.found||!validDraft(result.draft))throw Error('所选日期没有可编辑的云端草稿');
+   const next=structuredClone(result.draft),prepared=new Map();
+   await Promise.all(next.items.filter(i=>i.type==='image').map(i=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{prepared.set(i.src,image);resolve()};image.onerror=()=>reject(Error('云端草稿图片无法读取，已保留本机草稿'));image.src=i.src})));
+   if(!unchanged())throw Error('读取期间日期、连接或本机内容发生变化，请重新读取');
+   checkpoint();draft=next;selected=null;images=prepared;revisions.set(date,result.revision);controls();save();
+   say('已读取 '+date+' 云端草稿，可继续编辑；修改后点击“发布到教室”。');
+  }catch(error){say('未替换草稿：'+error.message);}
+  finally{pending=false;button.disabled=false;}
+ };
+})();
+
 </script></body></html>

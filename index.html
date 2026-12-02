@@ -451,4 +451,19 @@ for(const dialog of document.querySelectorAll('dialog')){
  `;document.head.append(css);
 }
 
+
+// Touch controls change only the currently selected text object's font size.
+(function(){
+ const minus=document.createElement('button'),plus=document.createElement('button');
+ minus.id='fontSmaller';plus.id='fontLarger';minus.type=plus.type='button';minus.textContent='A−';plus.textContent='A+';
+ minus.setAttribute('aria-label','缩小字号');plus.setAttribute('aria-label','放大字号');minus.title='字号减小4';plus.title='字号增大4';
+ $('size').before(minus);$('size').after(plus);
+ const css=document.createElement('style');css.textContent='.formatRow{flex-wrap:wrap}.formatRow #fontSmaller,.formatRow #fontLarger{min-width:48px;min-height:44px;font-size:19px;font-weight:700;touch-action:manipulation}.formatRow #size{width:62px;text-align:center}';document.head.append(css);
+ function sync(){const item=current(),disabled=noticeBusy()||item?.type!=='text';minus.disabled=disabled||item.size<=12;plus.disabled=disabled||item.size>=240;}
+ function resize(delta){const item=current();if(noticeBusy()||item?.type!=='text')return;const next=Math.max(12,Math.min(240,item.size+delta));if(next===item.size)return;checkpoint();item.size=next;controls();save();}
+ minus.onclick=()=>resize(-4);plus.onclick=()=>resize(4);
+ const previousControls=controls;controls=function(){previousControls();sync();};
+ const previousBusy=syncBusy;syncBusy=function(){previousBusy();sync();};sync();
+})();
+
 </script></body></html>
