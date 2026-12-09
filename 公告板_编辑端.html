@@ -72,7 +72,7 @@ $('exportEditConnection').onclick=()=>{if(!connection){say('请先导入编辑�
 
 $('connectionFile').onchange=async e=>{const button=$('closeConnection');try{const f=e.target.files[0];if(!f)return;if(f.size>10000)throw Error('连接文件过大');const raw=JSON.parse(await f.text());if(!viewer&&raw.role==='receiver'){validateConnection(raw,'view');receiverConnection=raw;localStorage.setItem('notice-receiver-export',JSON.stringify(raw));$('connectMessage').textContent='只读连接已保存，可下载或本机预览；编辑连接保持不变。';return}const c=validateConnection(raw,viewer?'view':'edit');button.disabled=true;const previous=connection;connection=c;try{const result=await request('test');if(result.access!==c.role)throw Error('连接角色不匹配')}catch(err){connection=previous;throw err}serverBase=c.url;persistConnection();revision=null;revisions.clear();$('connectionDialog').close();await changeDate(activeDate,false,false);await refreshDates()}catch(e){$('connectMessage').textContent=e.message}finally{button.disabled=false;e.target.value=''}};
 async function refreshDates(){let local=[];try{local=await cachedDates();const index=await cacheGet('index');if(index?.dates)cloudDates=index.dates}catch{}renderDates(local)}
-async function loadEditorDay(generation){const date=activeDate;let saved;try{saved=await cacheGet('draft|'+date)}catch{}if(generation!==dateGeneration)return;if(saved&&validDraft(saved.draft)){draft=saved.draft;dirty=true;say(date+' · 已读取本机草稿')}else{draft=blank(date);dirty=false;say(date+' · 尚无本机草稿')}selected=null;history=[];images.clear();await loadImages();if(generation!==dateGeneration)return;controls();$('saved').textContent=date+' 草稿';if(!connection)return;try{const d=await request('draft',{date});if(generation!==dateGeneration)return;revisions.set(date,d.revision);if(!saved&&d.found&&validDraft(d.draft)){draft=d.draft;await loadImages();if(generation!==dateGeneration)return;controls();await cachePut('draft|'+date,{date,draft:structuredClone(draft)});say(date+' · 已恢复该日云端公告，可继续编辑')}else if(!d.found)say(date+' · 此日尚未发布，发布后单独归档');else say(date+' · 草稿可编辑；点击「预览已发布」查看当日发布记录')}catch(e){if(generation===dateGeneration)say(date+' · 使用本机草稿；'+e.message)}}
+async function loadEditorDay(generation){const date=activeDate;let saved;try{saved=await cacheGet('draft|'+date)}catch{}if(generation!==dateGeneration)return;if(saved&&validDraft(saved.draft)){draft=saved.draft;dirty=true;say(date+' · 已读取本机草稿')}else{draft=blank(date);dirty=false;say(date+' · 尚无本机草稿')}selected=null;history=[];images.clear();await loadImages();if(generation!==dateGeneration)return;controls();$('saved').textContent=date+' 草稿';if(!connection)return;try{const d=await request('draft',{date});if(generation!==dateGeneration)return;revisions.set(date,d.revision);if(!saved&&d.found&&validDraft(d.draft)){const signature=JSON.stringify(draft);const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);if(generation!==dateGeneration||JSON.stringify(draft)!==signature)return;draft=next;images=prepared;controls();await cachePut('draft|'+date,{date,draft:structuredClone(draft)});say(date+' · 已恢复该日云端公告，可继续编辑'+detail)}else if(!d.found)say(date+' · 此日尚未发布，发布后单独归档');else say(date+' · 草稿可编辑；点击「预览已发布」查看当日发布记录')}catch(e){if(generation===dateGeneration)say(date+' · 使用本机草稿；'+e.message)}}
 async function changeDate(date,manual=true,saveCurrent=true){if(!dateOK(date)||pending)return;if(!viewer&&saveCurrent){try{await cachePut('draft|'+activeDate,{date:activeDate,draft:structuredClone(draft)})}catch{}}activeDate=date;dateGeneration++;const generation=dateGeneration;followToday=manual?false:followToday;if(viewer){const hashParams=new URLSearchParams(location.hash.slice(1));if(followToday)hashParams.delete('date');else hashParams.set('date',date);historyReplace(hashParams)}$('workDate').value=date;$('dateInfo').textContent=date===chinaToday()?'今天':date+' · 历史日期';revision=null;if(viewer){$('screen').removeAttribute('src');$('viewStatus').textContent=date+' · 正在查找';try{const c=await cacheGet('published|'+date);if(generation!==dateGeneration)return;if(c?.image){$('screen').src=c.image;revision=c.revision;$('viewStatus').textContent=date+' · 本机缓存'}}catch{}if(generation===dateGeneration)await pollOnce()}else await loadEditorDay(generation)}
 $('workDate').onchange=()=>changeDate($('workDate').value);$('recordDates').onchange=()=>{const date=$('recordDates').value;if(date)changeDate(date)};function shiftDay(n){const d=new Date(activeDate+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);changeDate(d.toISOString().slice(0,10))}$('prevDay').onclick=()=>shiftDay(-1);$('nextDay').onclick=()=>shiftDay(1);$('today').onclick=()=>{followToday=true;changeDate(chinaToday(),false)};
 $('publish').onclick=async()=>{if(pending)return;pending=true;$('publish').disabled=true;$('workDate').disabled=true;const date=activeDate;say('正在发布 '+date+' 的公告…');try{await document.fonts.ready;await loadImages();draw(false);const image=canvas.toDataURL('image/png');draw();if(!connection)throw Error('请先导入公告板编辑端连接文件');const d=await request('publish',{date,image,draft,expected:revisions.get(date)||null});revisions.set(date,d.revision);dirty=false;published=image;try{await cachePut('published|'+date,{date,image,revision:d.revision,updated:d.updated});await cachePut('draft|'+date,{date,draft:structuredClone(draft)})}catch{}say(date+' 发布成功 · 已按日期归档 · 接收端点击「刷新」后接收');await refreshDates()}catch(e){say('未发布：'+e.message)}finally{pending=false;$('publish').disabled=false;$('workDate').disabled=false}};
@@ -188,9 +188,80 @@ function noticeDrawText(g,i){
 }
 
 // END NOTICE TEXT BACKGROUND
+
+// BEGIN NOTICE CLOUD DRAFT RESTORE
+// Only publications made between the editor and cloud releases can have missing color fields.
+const noticeTextBackgroundRelease = Date.parse('2026-11-23T00:00:00+08:00');
+const noticeCloudBackgroundRelease = Date.parse('2026-12-09T19:30:00+08:00');
+
+function recoverNoticeTextBackgrounds(source, picture) {
+ if(picture.naturalWidth!==W||picture.naturalHeight!==H)throw Error('发布图片尺寸不匹配');
+ const surface=document.createElement('canvas');surface.width=W;surface.height=H;
+ const painter=surface.getContext('2d');painter.drawImage(picture,0,0);
+ const pixels=painter.getImageData(0,0,W,H).data;
+ function pixel(x,y){
+  const at=(y*W+x)*4;
+  return pixels[at+3]===255?(pixels[at]<<16)|(pixels[at+1]<<8)|pixels[at+2]:-1;
+ }
+ const canvasColor=parseInt(source.bg.slice(1),16);
+ let recovered=0;
+ for(const item of source.items){
+  if(item.type!=='text'||item.textBg!==undefined)continue;
+  const left=Math.max(0,Math.ceil(item.x)+1),right=Math.min(W-1,Math.floor(item.x+item.w)-2);
+  const top=Math.ceil(item.y)+1,above=Math.floor(item.y)-2,bottom=Math.min(H-1,top+Math.floor(item.size*.65));
+  const width=right-left+1,depth=bottom-top+1;
+  if(above<0||width<10||depth<5)continue;
+
+  // A fill is the dominant flat color near the top even when glyphs overlap it.
+  const colors=new Map();let samples=0,color=-1,most=0;
+  for(let y=top;y<=bottom;y+=Math.max(1,Math.floor(depth/5))){
+   for(let x=left;x<=right;x+=Math.max(1,Math.floor(width/48))){
+    const value=pixel(x,y),count=(colors.get(value)||0)+1;
+    colors.set(value,count);samples++;
+    if(count>most){color=value;most=count}
+   }
+  }
+  if(most<samples*.55||color<0||color===canvasColor||color===parseInt(item.color.slice(1),16))continue;
+
+  // Match two edges of this box so a nearby fill or a colored glyph cannot supply the color.
+  const outsideLeft=Math.floor(item.x)-2,outsideRight=Math.ceil(item.x+item.w)+1;
+  function matchesSide(inside,outside){
+   if(outside<0||outside>=W)return false;
+   let steps=0;
+   for(let y=top;y<=bottom;y++)if(pixel(inside,y)===color&&pixel(outside,y)!==color)steps++;
+   return steps>=depth*.65;
+  }
+  if(!matchesSide(left,outsideLeft)&&!matchesSide(right,outsideRight))continue;
+  let topEdge=0;
+  for(let x=left;x<=right;x++)if(pixel(x,top)===color&&pixel(x,above)!==color)topEdge++;
+  if(topEdge<Math.min(12,Math.floor(width/4)))continue;
+  item.textBg='#'+color.toString(16).padStart(6,'0');recovered++;
+ }
+ return recovered;
+}
+
+async function prepareCloudNoticeDraft(result,date){
+ if(!result.found||!validDraft(result.draft))throw Error('所选日期没有可编辑的云端草稿');
+ const next=structuredClone(result.draft);
+ const sources=[...new Set(next.items.filter(item=>item.type==='image').map(item=>item.src))];
+ const prepared=new Map(await Promise.all(sources.map(async src=>[src,await noticeDecode(src)])));
+ let detail='';
+ const publishedAt=Date.parse(result.updated);
+ if(publishedAt>=noticeTextBackgroundRelease&&publishedAt<noticeCloudBackgroundRelease&&next.items.some(i=>i.type==='text'&&i.textBg===undefined)){
+  try{
+   const saved=await cacheGet('published|'+date).catch(()=>null);
+   const snapshot=saved?.revision===result.revision&&saved.image?saved:await request('read',{date,withDates:false});
+   if(snapshot.revision!==result.revision||!snapshot.image)throw Error('发布图片已变化');
+   const recovered=recoverNoticeTextBackgrounds(next,await noticeDecode(snapshot.image));
+   if(recovered)detail=' · 已恢复 '+recovered+' 个文字框底色';
+  }catch{detail=' · 未能核对旧版发布图的底色'}
+ }
+ return {next,prepared,detail};
+}
+// END NOTICE CLOUD DRAFT RESTORE
 (async()=>{$('workDate').value=activeDate;$('dateInfo').textContent=activeDate===chinaToday()?'今天':activeDate+' · 历史日期';
  if(viewer){document.body.classList.add('viewer');if(params.has('url')&&params.has('token')){try{connection=validateConnection({schema:'notice-cloud-connection-v1',role:'receiver',url:params.get('url'),token:params.get('token')},'view');persistConnection();window.history.replaceState(null,'','#mode=view'+(params.has('date')?'&date='+params.get('date'):''))}catch{connection=null}}else try{const c=JSON.parse(localStorage.getItem('notice-view-connection-v1'));if(c)connection=validateConnection(c,'view')}catch{}if(!connection){$('viewStatus').textContent='点击「连接」，导入只读连接文件';$('exportEditConnection').hidden=true;$('exportViewConnection').hidden=true;$('connectionDialog').showModal();return}await changeDate(activeDate,false);await refreshDates();return}
- try{const c=JSON.parse(localStorage.getItem(connKey)||'null');if(c)connection=validateConnection(c,'edit');receiverConnection=JSON.parse(localStorage.getItem('notice-receiver-export')||'null')}catch{}let initial;try{initial=await cacheGet('draft|'+activeDate)}catch{}if(!initial){await cachePut('draft|'+activeDate,{date:activeDate,draft})}await loadEditorDay(++dateGeneration);await refreshDates();})();
+ try{const c=JSON.parse(localStorage.getItem(connKey)||'null');if(c)connection=validateConnection(c,'edit');receiverConnection=JSON.parse(localStorage.getItem('notice-receiver-export')||'null')}catch{}let initial;try{initial=await cacheGet('draft|'+activeDate)}catch{}if(!initial&&!connection){await cachePut('draft|'+activeDate,{date:activeDate,draft})}await loadEditorDay(++dateGeneration);await refreshDates();})();
 
 const INITIAL_STUDENTS=[{"name": "覃阳宏", "pinyin": "qin yang hong", "initials": "qyh", "aliases": []}, {"name": "杨辉", "pinyin": "yang hui", "initials": "yh", "aliases": []}, {"name": "杨宇俊", "pinyin": "yang yu jun", "initials": "yyj", "aliases": []}, {"name": "张俊华", "pinyin": "zhang jun hua", "initials": "zjh", "aliases": []}, {"name": "龚倾扬", "pinyin": "gong qing yang", "initials": "gqy", "aliases": []}, {"name": "滚联杰", "pinyin": "gun lian jie", "initials": "glj", "aliases": []}, {"name": "滚留学", "pinyin": "gun liu xue", "initials": "glx", "aliases": []}, {"name": "滚文泽", "pinyin": "gun wen ze", "initials": "gwz", "aliases": []}, {"name": "滚自强", "pinyin": "gun zi qiang", "initials": "gzq", "aliases": []}, {"name": "胡文耀", "pinyin": "hu wen yao", "initials": "hwy", "aliases": []}, {"name": "廖杰", "pinyin": "liao jie", "initials": "lj", "aliases": []}, {"name": "龙贵龍", "pinyin": "long gui long", "initials": "lgl", "aliases": []}, {"name": "陆伯轩", "pinyin": "lu bai xuan", "initials": "lbx", "aliases": []}, {"name": "潘胜华", "pinyin": "pan sheng hua", "initials": "psh", "aliases": []}, {"name": "沈政扬", "pinyin": "shen zheng yang", "initials": "szy", "aliases": []}, {"name": "石锦辉", "pinyin": "shi jin hui", "initials": "sjh", "aliases": []}, {"name": "石全辉", "pinyin": "shi quan hui", "initials": "sqh", "aliases": []}, {"name": "王威", "pinyin": "wang wei", "initials": "ww", "aliases": []}, {"name": "王伟泽", "pinyin": "wang wei ze", "initials": "wwz", "aliases": []}, {"name": "韦勇杰", "pinyin": "wei yong jie", "initials": "wyj", "aliases": []}, {"name": "吴浩轩", "pinyin": "wu hao xuan", "initials": "whx", "aliases": []}, {"name": "吴佳容", "pinyin": "wu jia rong", "initials": "wjr", "aliases": []}, {"name": "吴建秋", "pinyin": "wu jian qiu", "initials": "wjq", "aliases": []}, {"name": "吴金鑫", "pinyin": "wu jin xin", "initials": "wjx", "aliases": []}, {"name": "吴康杰", "pinyin": "wu kang jie", "initials": "wkj", "aliases": []}, {"name": "吴明泽", "pinyin": "wu ming ze", "initials": "wmz", "aliases": []}, {"name": "吴夏楠", "pinyin": "wu xia nan", "initials": "wxn", "aliases": []}, {"name": "杨晨轩", "pinyin": "yang chen xuan", "initials": "ycx", "aliases": []}, {"name": "杨皓轩", "pinyin": "yang hao xuan", "initials": "yhx", "aliases": []}, {"name": "杨家裕", "pinyin": "yang jia yu", "initials": "yjy", "aliases": []}, {"name": "杨诗敏", "pinyin": "yang shi min", "initials": "ysm", "aliases": []}, {"name": "杨玉建", "pinyin": "yang yu jian", "initials": "yyj", "aliases": []}, {"name": "张顺良", "pinyin": "zhang shun liang", "initials": "zsl", "aliases": []}, {"name": "陈贤羽", "pinyin": "chen xian yu", "initials": "cxy", "aliases": []}, {"name": "滚如珍", "pinyin": "gun ru zhen", "initials": "grz", "aliases": []}, {"name": "胡梓涵", "pinyin": "hu zi han", "initials": "hzh", "aliases": []}, {"name": "梁妹", "pinyin": "liang mei", "initials": "lm", "aliases": []}, {"name": "龙涵佳", "pinyin": "long han jia", "initials": "lhj", "aliases": []}, {"name": "龙晴凤", "pinyin": "long qing feng", "initials": "lqf", "aliases": []}, {"name": "陆路霞", "pinyin": "lu lu xia", "initials": "llx", "aliases": []}, {"name": "罗奕婷", "pinyin": "luo yi ting", "initials": "lyt", "aliases": []}, {"name": "蒙桂枝", "pinyin": "meng gui zhi", "initials": "mgz", "aliases": []}, {"name": "莫梓夏", "pinyin": "mo zi xia", "initials": "mzx", "aliases": []}, {"name": "潘镁婷", "pinyin": "pan mei ting", "initials": "pmt", "aliases": []}, {"name": "潘宇彤", "pinyin": "pan yu tong", "initials": "pyt", "aliases": []}, {"name": "石丽英", "pinyin": "shi li ying", "initials": "sly", "aliases": []}, {"name": "王炳乐", "pinyin": "wang bing yue", "initials": "wby", "aliases": []}, {"name": "吴婷慧", "pinyin": "wu ting hui", "initials": "wth", "aliases": []}, {"name": "吴悠", "pinyin": "wu you", "initials": "wy", "aliases": []}, {"name": "吴宇遥", "pinyin": "wu yu yao", "initials": "wyy", "aliases": []}, {"name": "伍春婷", "pinyin": "wu chun ting", "initials": "wct", "aliases": []}, {"name": "许景垚", "pinyin": "xu jing yao", "initials": "xjy", "aliases": []}, {"name": "杨梅", "pinyin": "yang mei", "initials": "ym", "aliases": []}, {"name": "杨美琴", "pinyin": "yang mei qin", "initials": "ymq", "aliases": []}, {"name": "杨诗晴", "pinyin": "yang shi qing", "initials": "ysq", "aliases": []}, {"name": "杨晓娟", "pinyin": "yang xiao juan", "initials": "yxj", "aliases": []}, {"name": "张银春", "pinyin": "zhang yin chun", "initials": "zyc", "aliases": []}, {"name": "杨龙潭", "pinyin": "yang long tan", "initials": "ylt", "aliases": []}];
 (function(){
@@ -276,7 +347,7 @@ document.addEventListener('paste',async e=>{
 (function(){
  if(viewer)return;
  const button=document.createElement('button');button.id='refreshCloud';button.type='button';button.textContent='读取云端草稿';
- $('dateInfo').before(button);
+ $('dateInfo').before($('clearBoard'),button);
  button.onclick=async()=>{
   if(noticeBusy())return;
   if(!connection)return $('connect').click();
@@ -287,12 +358,10 @@ document.addEventListener('paste',async e=>{
   try{
    const result=await request('draft',{date});
    if(!unchanged())throw Error('读取期间日期、连接或本机内容发生变化，请重新读取');
-   if(!result.found||!validDraft(result.draft))throw Error('所选日期没有可编辑的云端草稿');
-   const next=structuredClone(result.draft),prepared=new Map();
-   await Promise.all(next.items.filter(i=>i.type==='image').map(i=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{prepared.set(i.src,image);resolve()};image.onerror=()=>reject(Error('云端草稿图片无法读取，已保留本机草稿'));image.src=i.src})));
+   const {next,prepared,detail}=await prepareCloudNoticeDraft(result,date);
    if(!unchanged())throw Error('读取期间日期、连接或本机内容发生变化，请重新读取');
    checkpoint();draft=next;selected=null;images=prepared;revisions.set(date,result.revision);controls();save();
-   say('已读取 '+date+' 云端草稿，可继续编辑；修改后点击“发布到教室”。');
+   say('已读取 '+date+' 云端草稿，可继续编辑'+detail);
   }catch(error){say('未替换草稿：'+error.message);}
   finally{pending=false;button.disabled=false;}
  };
