@@ -169,14 +169,14 @@ window.addEventListener('online',()=>{if(viewer&&connection&&!document.hidden&&!
   $('fullscreen').after(hideBtn);
  }
 
- let shellBusy=false,es=null;
+ let shellBusy=false,shellQueued=false,es=null;
  async function loadShellDate(date,manual=false){
   if(!dateOK(date))return;
   activeDate=date;
   if(manual)followToday=date===chinaToday();
   $('workDate').value=date;
   $('dateInfo').textContent=date===chinaToday()?'今天':date+' · 历史日期';
-  if(shellBusy)return;
+  if(shellBusy){shellQueued=true;return;}
   shellBusy=true;
   try{
    const res=await fetch('/api/notice/state?date='+encodeURIComponent(date),{cache:'no-store'});
@@ -200,7 +200,10 @@ window.addEventListener('online',()=>{if(viewer&&connection&&!document.hidden&&!
    }
   }catch{
    showFallbackScreen(DEFAULT_FALLBACK);
-  }finally{shellBusy=false;}
+  }finally{
+   shellBusy=false;
+   if(shellQueued){shellQueued=false;loadShellDate(followToday?chinaToday():activeDate,false);}
+  }
  }
 
  $('workDate').onchange=()=>loadShellDate($('workDate').value,true);
@@ -210,7 +213,7 @@ window.addEventListener('online',()=>{if(viewer&&connection&&!document.hidden&&!
  $('today').onclick=()=>{followToday=true;loadShellDate(chinaToday(),false);};
  $('manualRefresh').onclick=async()=>{
   $('manualRefresh').disabled=true;
-  try{await fetch('/api/sync',{method:'POST',cache:'no-store'});await loadShellDate(activeDate,false);}catch{}finally{$('manualRefresh').disabled=false;}
+  try{await fetch('/api/sync',{method:'POST',cache:'no-store'});await loadShellDate(followToday?chinaToday():activeDate,false);}catch{}finally{$('manualRefresh').disabled=false;}
  };
 
  function connectEvents(){
@@ -220,7 +223,7 @@ window.addEventListener('online',()=>{if(viewer&&connection&&!document.hidden&&!
     try{
      const msg=JSON.parse(e.data);
      if(msg.kind==='date-rollover'&&followToday){loadShellDate(chinaToday(),false);return;}
-     if(['data-updated','sync-ok','config-updated','connected'].includes(msg.kind))loadShellDate(activeDate,false);
+     if(['data-updated','sync-ok','config-updated','connected'].includes(msg.kind))loadShellDate(followToday?chinaToday():activeDate,false);
     }catch{}
    };
    es.onerror=()=>{try{es.close();}catch{}setTimeout(connectEvents,5000);};
