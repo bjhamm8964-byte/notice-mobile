@@ -1,18 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1, maximum-scale=1, user-scalable=no"><title>公告板 · 接收端</title><meta name="notice-role" content="view"><style data-touch-zoom-lock>
-  :where(html, body) { touch-action: pan-x pan-y; }
-  :where(body *) { touch-action: manipulation; }
-</style>
-<script data-touch-zoom-lock>
-(() => {
-  const options = { capture: true, passive: false };
-  // Safari can ignore the viewport limits. Cancel pinch without intercepting single taps or swipes.
-  const cancelZoom = (event) => { if (event.cancelable) event.preventDefault(); };
-  const cancelPinch = (event) => { if (event.touches.length > 1) cancelZoom(event); };
-  for (const type of ["gesturestart", "gesturechange"]) document.addEventListener(type, cancelZoom, options);
-  for (const type of ["touchstart", "touchmove"]) document.addEventListener(type, cancelPinch, options);
-})();
-</script>
-<style>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>公告板 · 接收端</title><meta name="notice-role" content="view"><style>
 *{box-sizing:border-box}body{margin:0;background:#e9eee9;color:#183b32;font:15px system-ui,sans-serif}header{height:70px;display:flex;align-items:center;padding:0 24px;gap:14px;background:#fff;border-bottom:1px solid #dce4dd}h1{font-size:23px;margin:0}small{color:#75867c}button,input,select,textarea{font:inherit}button{border:1px solid #cbd6cd;background:#fff;color:#254b3b;border-radius:8px;padding:9px 13px;cursor:pointer}button:hover{background:#edf5ed}.primary{background:#21674d;color:white}.primary:hover{background:#17553d}button:disabled{opacity:.5;cursor:wait}.spacer{flex:1}main{display:grid;grid-template-columns:320px 1fr;height:calc(100vh - 70px)}aside{padding:20px;background:#fafcf9;border-right:1px solid #d5dfd5;overflow:auto}aside label{display:block;margin:16px 0 6px;font-size:13px;color:#64776a}aside textarea{width:100%;height:150px;resize:vertical;border:1px solid #c6d2c6;border-radius:8px;padding:10px}aside input[type=number]{width:86px;padding:7px;border:1px solid #ccd7cc;border-radius:6px}.row{display:flex;gap:7px;flex-wrap:wrap}.workspace{display:flex;flex-direction:column;min-width:0;padding:18px 24px;gap:12px}.hint{font-size:13px;color:#65776a}.stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#dce3dc;border-radius:12px;overflow:hidden}canvas{display:block;box-shadow:0 8px 32px #17372222;touch-action:none;max-width:100%;max-height:100%;object-fit:contain}footer{display:flex;align-items:center;gap:10px;font-size:13px}.dot{width:8px;height:8px;border-radius:50%;background:#c08f42}dialog{max-width:640px;width:92vw;border:0;border-radius:14px;padding:25px}dialog input{width:100%;padding:12px;margin:10px 0;border:1px solid #ddd}dialog::backdrop{background:#1235}.viewer{background:#000}.viewer header,.viewer aside,.viewer footer,.viewer .hint{display:none}.viewer main{display:block;height:100vh}.viewer .workspace,.viewer .stage{height:100vh;padding:0;border-radius:0;background:#000}.viewer canvas{display:none}#screen{display:none;width:100%;height:100%;object-fit:contain}.viewer #screen{display:block}#viewStatus{display:none;position:fixed;bottom:8px;right:12px;color:#ddd;background:#0009;padding:5px 9px;border-radius:5px;font-size:12px}.viewer #viewStatus{display:block}.viewer #fullscreen{display:block;position:fixed;top:10px;right:12px;opacity:0}.viewer:hover #fullscreen{opacity:1}#fullscreen{display:none}@media(max-width:800px){main{grid-template-columns:190px 1fr}header{padding:0 12px;gap:8px}h1{font-size:18px}.workspace{padding:10px}header small{display:none}}
 #dateBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}#dateBar input,#dateBar select{padding:8px;border:1px solid #c6d5c8;border-radius:7px;background:#fff;color:#254b3b}#dateInfo{color:#607467}#viewConnect{display:none}.viewer #dateBar{display:flex;position:fixed;top:10px;left:12px;z-index:2;background:#ffffffed;padding:7px;border-radius:10px;max-width:calc(100vw - 190px);box-shadow:0 2px 8px #0002}.viewer #dateBar button,.viewer #dateBar input,.viewer #dateBar select{padding:6px}.viewer #fullscreen{opacity:1;z-index:3}.viewer #viewConnect{display:block;position:fixed;top:10px;right:86px;z-index:3}#historyDialog{max-width:1000px;width:90vw}#connectionDialog input{width:100%}.viewer main .workspace{gap:0}button:focus-visible,input:focus-visible{outline:3px solid #69ad8b}
 #manualRefresh{display:none}.viewer #manualRefresh{display:block;position:fixed;right:12px;top:62px;z-index:3;background:#21674d;color:#fff}.viewer #viewConnect{right:86px}.quickbox{padding:0 0 17px;margin-bottom:16px;border-bottom:1px solid #d8e0d7}.quickbox h2{font-size:17px;margin:0 0 12px}.quickbox input[type=text],.quickbox select{width:100%;padding:9px;border:1px solid #c9d7c9;border-radius:7px;background:#fff}.quickbox textarea{height:110px}.quickbox label{margin:10px 0 5px}.suggest{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0;max-height:155px;overflow:auto}.suggest button{font-size:14px;padding:7px 10px}.suggest button.active{background:#21674d;color:#fff}.chips{display:flex;gap:5px;flex-wrap:wrap}.chips button{background:#e4f1e8;padding:5px 8px;font-size:13px}.muted{font-size:12px;color:#64786b}.quickbox .primary{width:100%;margin-top:10px}#studentCount{margin-top:5px}#nameSuggestions:empty,#textSuggestions:empty,#quickSuggestions:empty{display:none}
@@ -43,7 +29,7 @@ function download(name,data,type){const u=URL.createObjectURL(new Blob([data],{t
 function validDraft(d){return d&&/^#[0-9a-f]{6}$/i.test(d.bg)&&Array.isArray(d.items)&&d.items.length<=100&&d.items.every(i=>['text','image'].includes(i.type)&&['x','y','w'].every(k=>Number.isFinite(i[k]))&&i.w>0&&(i.type==='text'?typeof i.text==='string'&&Number.isFinite(i.size)&&i.size>=12&&i.size<=240&&/^#[0-9a-f]{6}$/i.test(i.color):/^data:image\/(png|jpeg|webp);base64,/.test(i.src)&&Number.isFinite(i.h)&&i.h>0))}
 $('draftFile').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>12000000)throw Error('草稿文件过大');const d=JSON.parse(await f.text());if(!['notice-draft-v1','homework-draft-v1'].includes(d.schema)||!validDraft(d.draft))throw Error('草稿格式不正确');checkpoint();draft=d.draft;selected=null;await loadImages();controls();save()}catch(e){say(e.message)}e.target.value=''};
 
-const DEFAULT_SERVER="";
+const DEFAULT_SERVER="https://env-00jy6y6pyw22.dev-hz.cloudbasefunction.cn/notice-sync";
 function chinaToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())}
 function dateOK(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s}
 let activeDate=dateOK(params.get('date'))?params.get('date'):chinaToday(),dateGeneration=0,viewBusy=false,followToday=!params.has('date'),serverBase=DEFAULT_SERVER,dbPromise;
@@ -82,6 +68,167 @@ let queuedRead=false;async function pollOnce(){if(!connection)return;if(viewBusy
 $('manualRefresh').onclick=async()=>{if(!connection){$('viewConnect').click();return}if(viewBusy)return;$('manualRefresh').disabled=true;try{await pollOnce();await refreshDates()}finally{$('manualRefresh').disabled=false}};
 
 (async()=>{$('workDate').value=activeDate;$('dateInfo').textContent=activeDate===chinaToday()?'今天':activeDate+' · 历史日期';
+ const isShell=new URLSearchParams(location.search).get('shell')==='1'&&['127.0.0.1','localhost'].includes(location.hostname);
+ if(viewer&&isShell){document.body.classList.add('viewer','shell-mode');return}
  if(viewer){document.body.classList.add('viewer');if(params.has('url')&&params.has('token')){try{connection=validateConnection({schema:'notice-cloud-connection-v1',role:'receiver',url:params.get('url'),token:params.get('token')},'view');persistConnection();window.history.replaceState(null,'','#mode=view'+(params.has('date')?'&date='+params.get('date'):''))}catch{connection=null}}else try{const c=JSON.parse(localStorage.getItem('notice-view-connection-v1'));if(c)connection=validateConnection(c,'view')}catch{}if(!connection){$('viewStatus').textContent='点击「连接」，导入只读连接文件';$('exportEditConnection').hidden=true;$('exportViewConnection').hidden=true;$('connectionDialog').showModal();return}await changeDate(activeDate,false);await refreshDates();return}
  try{const c=JSON.parse(localStorage.getItem(connKey)||'null');if(c)connection=validateConnection(c,'edit');receiverConnection=JSON.parse(localStorage.getItem('notice-receiver-export')||'null')}catch{}let initial;try{initial=await cacheGet('draft|'+activeDate)}catch{}if(!initial){await cachePut('draft|'+activeDate,{date:activeDate,draft})}await loadEditorDay(++dateGeneration);await refreshDates();})();
+
+// Low-frequency checks share the existing single-flight/versioned reader.
+setInterval(()=>{if(viewer&&connection&&!document.hidden&&!viewBusy)pollOnce()},900000);
+document.addEventListener('visibilitychange',()=>{if(viewer&&connection&&!document.hidden&&!viewBusy)pollOnce()});
+window.addEventListener('online',()=>{if(viewer&&connection&&!document.hidden&&!viewBusy)pollOnce()});
+
+// Midnight rollover + Electron shell managed mode + 16:9 server-cached fallback text display.
+(function(){
+ if(!viewer)return;
+ const shellMode=new URLSearchParams(location.search).get('shell')==='1'&&['127.0.0.1','localhost'].includes(location.hostname);
+ const style=document.createElement('style');
+ style.textContent=`
+ .viewer.shell-mode #viewConnect,.viewer.shell-mode #viewStatus{display:none!important}
+ .viewer.shell-mode #dateBar{opacity:.18;transition:opacity .2s}.viewer.shell-mode #dateBar:hover,.viewer.shell-mode #dateBar:focus-within{opacity:1}
+ .viewer.shell-mode #manualRefresh,.viewer.shell-mode #fullscreen,.viewer.shell-mode #shellHide{opacity:.22;transition:opacity .2s}
+ .viewer.shell-mode #manualRefresh:hover,.viewer.shell-mode #fullscreen:hover,.viewer.shell-mode #shellHide:hover{opacity:1}
+ #shellHide{display:none}.viewer.shell-mode #shellHide{display:block;position:fixed;top:10px;right:86px;z-index:4;background:#fff;color:#173d30}
+ #fallbackScreen{display:none;width:100%;height:100%;background:#fffdf5;color:#173d30;padding:48px 68px;flex-direction:column;justify-content:space-between;font-family:-apple-system,BlinkMacSystemFont,'Microsoft YaHei','PingFang SC',sans-serif}
+ #fallbackScreen.visible{display:flex}
+ .fb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;border-bottom:3px solid #dce6dd;padding-bottom:20px}
+ .fb-title{font-size:clamp(38px,4.5vw,76px);font-weight:800;line-height:1.18;margin:0;color:#173d30;overflow-wrap:anywhere}
+ .fb-time-wrap{text-align:right;flex-shrink:0}
+ .fb-clock{font-size:clamp(42px,5vw,84px);font-weight:800;line-height:1;color:#21674d;font-variant-numeric:tabular-nums}
+ .fb-date{font-size:clamp(18px,1.8vw,28px);color:#5a7467;margin-top:8px;font-weight:600}
+ .fb-body{flex:1;min-height:0;display:flex;align-items:center;padding:28px 0;overflow:hidden}
+ .fb-content{width:100%;margin:0;font-size:clamp(26px,2.9vw,48px);line-height:1.62;font-weight:600;color:#1e3f33;white-space:pre-wrap;overflow-wrap:anywhere}
+ .fb-foot{border-top:2px solid #e4ece4;padding-top:14px;display:flex;justify-content:space-between;align-items:center;color:#6c8276;font-size:clamp(15px,1.3vw,22px)}
+ `;
+ document.head.append(style);
+
+ const fb=document.createElement('section');
+ fb.id='fallbackScreen';
+ fb.setAttribute('aria-label','班级兜底公告');
+ fb.innerHTML='<div class="fb-head"><h2 class="fb-title" id="fbTitle"></h2><div class="fb-time-wrap"><div class="fb-clock" id="fbClock"></div><div class="fb-date" id="fbDate"></div></div></div><div class="fb-body"><div class="fb-content" id="fbContent"></div></div><div class="fb-foot"><span id="fbHint">请保持教室安静，认真完成学习任务</span><span id="fbSub"></span></div>';
+ document.querySelector('.stage').append(fb);
+
+ const DEFAULT_FALLBACK={
+  title:'自习课纪律要求',
+  content:'1. 保持教室安静，不随意交谈、走动或传纸条。\n2. 独立认真完成各科作业与复习任务。\n3. 爱护教室公物，保持桌面与地面整洁。',
+  showClock:true
+ };
+
+ function updateClock(showClock){
+  const now=new Date();
+  const dateStr=chinaToday();
+  const week=['周日','周一','周二','周三','周四','周五','周六'][new Date(dateStr+'T12:00:00').getDay()];
+  $('fbDate').textContent=dateStr.replace(/-/g,' / ')+' · '+week;
+  $('fbClock').hidden=!showClock;
+  if(showClock){
+   $('fbClock').textContent=now.toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false});
+  }
+ }
+ let currentShowClock=true;
+ setInterval(()=>{if(fb.classList.contains('visible'))updateClock(currentShowClock);},1000);
+
+ function showFallbackScreen(data,emptyText){
+  const item=(data&&(data.title||data.content))?data:(emptyText?{title:emptyText,content:'',showClock:true}:DEFAULT_FALLBACK);
+  $('screen').style.display='none';
+  $('screen').removeAttribute('src');
+  fb.classList.add('visible');
+  $('fbTitle').textContent=item.title||'自习课纪律要求';
+  $('fbContent').textContent=item.content||'';
+  $('fbHint').textContent=item.content?'请自觉遵守纪律，专心学习':'';
+  $('fbSub').textContent='';
+  currentShowClock=item.showClock!==false;
+  updateClock(currentShowClock);
+ }
+
+ function showNoticeImage(src){
+  fb.classList.remove('visible');
+  $('screen').style.display='block';
+  $('screen').src=src;
+ }
+
+ // Midnight date rollover (Asia/Shanghai) for both standalone and shell modes.
+ let knownToday=chinaToday();
+ setInterval(()=>{
+  const nowToday=chinaToday();
+  if(nowToday!==knownToday){
+   knownToday=nowToday;
+   if(followToday){
+    if(shellMode)loadShellDate(nowToday,false);
+    else changeDate(nowToday,false);
+   }
+  }
+ },30000);
+
+ if(!shellMode)return;
+
+ if(window.ClassroomShell&&typeof window.ClassroomShell.hideSelf==='function'){
+  const hideBtn=document.createElement('button');
+  hideBtn.id='shellHide';hideBtn.textContent='隐藏';
+  hideBtn.title='隐藏到系统托盘（不退出程序）';
+  hideBtn.onclick=()=>window.ClassroomShell.hideSelf();
+  $('fullscreen').after(hideBtn);
+ }
+
+ let shellBusy=false,es=null;
+ async function loadShellDate(date,manual=false){
+  if(!dateOK(date))return;
+  activeDate=date;
+  if(manual)followToday=date===chinaToday();
+  $('workDate').value=date;
+  $('dateInfo').textContent=date===chinaToday()?'今天':date+' · 历史日期';
+  if(shellBusy)return;
+  shellBusy=true;
+  try{
+   const res=await fetch('/api/notice/state?date='+encodeURIComponent(date),{cache:'no-store'});
+   if(!res.ok)return;
+   const d=await res.json();
+   if(!d||!d.ok)return;
+   if(Array.isArray(d.dates)){
+    cloudDates=Array.isArray(d.cloudDates)?d.cloudDates:[];
+    renderDates(d.dates);
+   }
+   if(d.hasImage&&d.imageUrl){
+    showNoticeImage(d.imageUrl);
+   }else{
+    const isOffline=d.networkState!=='ONLINE';
+    const allowFallback=isOffline||(d.showFallbackWhenUnpublished&&date===d.today);
+    if(allowFallback){
+     showFallbackScreen(d.fallback||DEFAULT_FALLBACK);
+    }else{
+     showFallbackScreen({title:date+' 暂无新公告',content:'',showClock:true});
+    }
+   }
+  }catch{
+   showFallbackScreen(DEFAULT_FALLBACK);
+  }finally{shellBusy=false;}
+ }
+
+ $('workDate').onchange=()=>loadShellDate($('workDate').value,true);
+ $('recordDates').onchange=()=>{const v=$('recordDates').value;if(v)loadShellDate(v,true);};
+ $('prevDay').onclick=()=>{const d=new Date(activeDate+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);loadShellDate(d.toISOString().slice(0,10),true);};
+ $('nextDay').onclick=()=>{const d=new Date(activeDate+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);loadShellDate(d.toISOString().slice(0,10),true);};
+ $('today').onclick=()=>{followToday=true;loadShellDate(chinaToday(),false);};
+ $('manualRefresh').onclick=async()=>{
+  $('manualRefresh').disabled=true;
+  try{await fetch('/api/sync',{method:'POST',cache:'no-store'});await loadShellDate(activeDate,false);}catch{}finally{$('manualRefresh').disabled=false;}
+ };
+
+ function connectEvents(){
+  try{
+   es=new EventSource('/api/events');
+   es.onmessage=e=>{
+    try{
+     const msg=JSON.parse(e.data);
+     if(msg.kind==='date-rollover'&&followToday){loadShellDate(chinaToday(),false);return;}
+     if(['data-updated','sync-ok','config-updated','connected'].includes(msg.kind))loadShellDate(activeDate,false);
+    }catch{}
+   };
+   es.onerror=()=>{try{es.close();}catch{}setTimeout(connectEvents,5000);};
+  }catch{}
+ }
+
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadShellDate(followToday?chinaToday():activeDate,false);});
+ loadShellDate(activeDate,false);
+ connectEvents();
+})();
 </script></body></html>

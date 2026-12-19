@@ -634,15 +634,20 @@ for(const dialog of document.querySelectorAll('dialog')){
  fbBtn.id='nb-fb-btn';fbBtn.type='button';
  fbBtn.textContent=isMobile?'断网/自习兜底文字':'兜底文字';
 
+ const closeWinBtn=document.createElement('button');
+ closeWinBtn.id='nb-close-win-btn';closeWinBtn.type='button';
+ closeWinBtn.textContent='⏹ 关闭教室公告窗';
+ closeWinBtn.title='远程关闭教室大屏上的公告板窗口（露出后方值日展示）';
+
  if(isMobile){
   const menuBtn=document.getElementById('menu');
   if(menuBtn)menuBtn.before(crBtn);
   const menuActions=document.querySelector('.menuActions');
-  if(menuActions)menuActions.append(fbBtn);
+  if(menuActions)menuActions.append(fbBtn,closeWinBtn);
  }else{
   const previewBtn=document.getElementById('preview');
-  if(previewBtn){previewBtn.before(crBtn,fbBtn);}
-  else{const h=document.querySelector('header');if(h)h.append(crBtn,fbBtn);}
+  if(previewBtn){previewBtn.before(crBtn,fbBtn,closeWinBtn);}
+  else{const h=document.querySelector('header');if(h)h.append(crBtn,fbBtn,closeWinBtn);}
  }
 
  const toastHost=document.createElement('div');
@@ -656,7 +661,7 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  const crDialog=document.createElement('dialog');
  crDialog.id='nb-cr-dialog';
- crDialog.innerHTML='<button id="nb-cr-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>🖥️ 教室端状态与防乱关监控</h2><div class="nb-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="nb-cr-msg" class="nb-msg" role="status"></div><div id="nb-cr-meta" class="nb-meta"></div><div class="row" style="margin-bottom:12px"><button id="nb-cr-refresh" type="button">↻ 刷新状态</button><button id="nb-cr-ack" type="button" class="primary">✓ 全部标为已读</button></div><ul id="nb-cr-list" class="nb-list"></ul>';
+ crDialog.innerHTML='<button id="nb-cr-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>🖥️ 教室端状态与防乱关监控</h2><div class="nb-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="nb-cr-msg" class="nb-msg" role="status"></div><div id="nb-cr-meta" class="nb-meta"></div><div class="row" style="margin-bottom:12px"><button id="nb-cr-refresh" type="button">↻ 刷新状态</button><button id="nb-cr-close-notice" type="button">⏹ 远程关闭公告窗</button><button id="nb-cr-ack" type="button" class="primary">✓ 全部标为已读</button></div><ul id="nb-cr-list" class="nb-list"></ul>';
  document.body.append(crDialog);
 
  const el=id=>document.getElementById(id);
@@ -907,9 +912,30 @@ for(const dialog of document.querySelectorAll('dialog')){
   }finally{crBusy=false;}
  }
 
+ async function remoteCloseNoticeWindow(){
+  if(!connection){if(typeof say==='function')say('请先导入公告板编辑端连接文件');return;}
+  if(crBusy)return;
+  crBusy=true;closeWinBtn.disabled=true;el('nb-cr-close-notice').disabled=true;
+  const setFeedback=t=>{el('nb-cr-msg').textContent=t;if(typeof say==='function')say(t);};
+  setFeedback('正在向教室发送关闭公告窗指令…');
+  try{
+   await request('classroom-window-cmd',{target:'notice',command:'close'});
+   setFeedback('已下发关闭指令：教室公告板窗口将在约 30 秒内关闭（不触发异常告警），露出后方值日页。');
+   setTimeout(()=>fetchCrStatus(false),12000);
+   setTimeout(()=>fetchCrStatus(false),32000);
+  }catch(e){
+   setFeedback(e.status===400?'服务端尚未升级远程关闭指令接口，请先部署最新 notice-sync。':('下发关闭指令失败：'+e.message));
+  }finally{crBusy=false;closeWinBtn.disabled=false;el('nb-cr-close-notice').disabled=false;}
+ }
+
+ closeWinBtn.onclick=()=>{
+  const md=document.getElementById('menuDialog');if(md&&md.open)md.close();
+  remoteCloseNoticeWindow();
+ };
  crBtn.onclick=()=>{crDialog.showModal();renderCrDialog();fetchCrStatus(true);};
  el('nb-cr-close').onclick=()=>crDialog.close();
  el('nb-cr-refresh').onclick=()=>fetchCrStatus(true);
+ el('nb-cr-close-notice').onclick=remoteCloseNoticeWindow;
  el('nb-cr-ack').onclick=ackCrStatus;
 
  setInterval(()=>{if(!document.hidden&&connection)fetchCrStatus(false);},POLL_MS);
