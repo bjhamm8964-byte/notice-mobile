@@ -565,4 +565,356 @@ for(const dialog of document.querySelectorAll('dialog')){
  const previousBusy=syncBusy;syncBusy=function(){previousBusy();sync();};sync();
 })();
 
-</script></body></html>
+</script>
+<script data-notice-classroom-tools="v1">
+// Notice Editor 4-color delivery status receiver + second-level surveillance log + server-side fallback editor.
+(function(){
+ 'use strict';
+ if(typeof viewer!=='undefined'&&viewer)return;
+
+ const TOASTED_KEY='classroom-status-toasted-v1';
+ const POLL_MS=300_000;
+ const OFFLINE_DAY_MS=12*60*1000;
+ const OFFLINE_NIGHT_MS=40*60*1000;
+
+ const style=document.createElement('style');
+ style.textContent=`
+  #nb-cr-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;position:relative;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+  #nb-cr-btn .nb-dot{width:9px;height:9px;border-radius:50%;background:#94a3b8;flex-shrink:0}
+  #nb-cr-btn.is-green{background:#dcfce7!important;border-color:#22c55e!important;color:#166534!important}
+  #nb-cr-btn.is-green .nb-dot{background:#16a34a}
+  #nb-cr-btn.is-blue{background:#e0f2fe!important;border-color:#38bdf8!important;color:#075985!important}
+  #nb-cr-btn.is-blue .nb-dot{background:#0284c7}
+  #nb-cr-btn.is-amber{background:#fef3c7!important;border-color:#f59e0b!important;color:#92400e!important}
+  #nb-cr-btn.is-amber .nb-dot{background:#d97706}
+  #nb-cr-btn.is-red{background:#fee2e2!important;border-color:#ef4444!important;color:#991b1b!important}
+  #nb-cr-btn.is-red .nb-dot{background:#dc2626;box-shadow:0 0 0 3px #ef444444}
+  #nb-cr-btn .nb-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;line-height:1}
+  #nb-cr-btn .nb-badge[hidden]{display:none}
+  .topbar #nb-cr-btn{min-height:40px;padding:6px 10px;font-size:12px}
+  #nb-fb-dialog,#nb-cr-dialog{width:min(680px,94vw);max-height:86dvh;overflow:auto;border:1px solid #cddcd3;border-radius:16px;padding:22px;color:#173d30;background:#fff;font:15px/1.6 system-ui,-apple-system,sans-serif}
+  #nb-fb-dialog::backdrop,#nb-cr-dialog::backdrop{background:#102c2066}
+  #nb-fb-dialog h2,#nb-cr-dialog h2{margin:0 40px 10px 0;font-size:20px}
+  .nb-x{position:absolute;right:14px;top:14px;font-size:22px;padding:2px 10px;min-height:36px;border:1px solid #d5e0d8;border-radius:8px;background:#f4f7f5;cursor:pointer}
+  .nb-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#556e61;margin:0 0 10px}
+  #nb-fb-dialog label{display:block;font-size:13px;color:#556e61;margin:10px 0 5px}
+  #nb-fb-title{width:100%;padding:10px 12px;border:1px solid #c7d6ca;border-radius:8px;font:15px inherit}
+  #nb-fb-content{width:100%;height:190px;padding:11px 12px;border:1px solid #c7d6ca;border-radius:8px;font:15px/1.6 inherit;resize:vertical}
+  .nb-check{display:inline-flex!important;align-items:center;gap:8px;margin-top:10px;cursor:pointer}
+  .nb-check input{width:18px;height:18px;margin:0}
+  .nb-msg{font-size:13px;color:#4f6c5e;min-height:20px;margin:10px 0}
+  .nb-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:10px 0 14px}
+  .nb-card{background:#f5f9f6;border:1px solid #dce6de;border-radius:10px;padding:9px 12px}
+  .nb-card small{display:block;font-size:12px;color:#62786c}
+  .nb-card strong{font-size:14px;color:#173d30}
+  .nb-card.ok{background:#f0fdf4;border-color:#86efac}
+  .nb-card.warn{background:#fffbeb;border-color:#fcd34d}
+  .nb-card.danger{background:#fef2f2;border-color:#fca5a5}
+  .nb-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+  .nb-item{border:1px solid #dce6de;border-radius:10px;padding:10px 12px;background:#fafcfa}
+  .nb-item.unread{border-color:#f59e0b;background:#fffbeb}
+  .nb-item.danger{border-color:#ef4444;background:#fef2f2}
+  .nb-item-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#62786c;margin-bottom:4px}
+  .nb-tag{display:inline-block;padding:1px 7px;border-radius:4px;font-weight:700;font-size:11px;background:#e2eee6;color:#1d5c43}
+  .nb-item.danger .nb-tag{background:#fee2e2;color:#b91c1c}
+  .nb-item.unread:not(.danger) .nb-tag{background:#fef3c7;color:#92400e}
+  .nb-toast-host{position:fixed;top:14px;right:14px;z-index:9999;display:grid;gap:8px;max-width:min(390px,calc(100vw - 28px));pointer-events:none}
+  .nb-toast{pointer-events:auto;background:#173b2f;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 10px 28px #0f292044;cursor:pointer;font:14px/1.45 system-ui,-apple-system,sans-serif;border-left:4px solid #f59e0b}
+  .nb-toast.danger{border-left-color:#ef4444;background:#7f1d1d}
+  .nb-toast small{display:block;opacity:.85;font-size:12px;margin-top:3px}
+ `;
+ document.head.append(style);
+
+ const isMobile=!!document.querySelector('.topbar');
+ const crBtn=document.createElement('button');
+ crBtn.id='nb-cr-btn';crBtn.type='button';
+ crBtn.innerHTML='<span class="nb-dot" aria-hidden="true"></span><span id="nb-cr-text">'+(isMobile?'教室':'教室端')+'</span><span class="nb-badge" id="nb-cr-unread" hidden>0</span>';
+
+ const fbBtn=document.createElement('button');
+ fbBtn.id='nb-fb-btn';fbBtn.type='button';
+ fbBtn.textContent=isMobile?'断网/自习兜底文字':'兜底文字';
+
+ if(isMobile){
+  const menuBtn=document.getElementById('menu');
+  if(menuBtn)menuBtn.before(crBtn);
+  const menuActions=document.querySelector('.menuActions');
+  if(menuActions)menuActions.append(fbBtn);
+ }else{
+  const previewBtn=document.getElementById('preview');
+  if(previewBtn){previewBtn.before(crBtn,fbBtn);}
+  else{const h=document.querySelector('header');if(h)h.append(crBtn,fbBtn);}
+ }
+
+ const toastHost=document.createElement('div');
+ toastHost.className='nb-toast-host';toastHost.setAttribute('aria-live','polite');
+ document.body.append(toastHost);
+
+ const fbDialog=document.createElement('dialog');
+ fbDialog.id='nb-fb-dialog';
+ fbDialog.innerHTML='<button id="nb-fb-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>📌 服务器专用兜底文字</h2><p class="hint">预先保存在服务器端，教室端有网时会自动缓存到本地。断网且无今日公告（或自习课未发新公告）时自动显示此内容。</p><label for="nb-fb-title">大屏标题（最多 60 字）</label><input id="nb-fb-title" type="text" maxlength="60" placeholder="例如：自习课纪律要求"><label for="nb-fb-content">兜底正文（每行一条，最多 2000 字）</label><textarea id="nb-fb-content" maxlength="2000" placeholder="例如：\n1. 保持教室安静，不随意交谈走动。\n2. 独立认真完成今日作业与复习任务。"></textarea><label class="nb-check"><input id="nb-fb-clock" type="checkbox" checked> <span>大屏右上角显示实时电子时钟</span></label><div id="nb-fb-msg" class="nb-msg" role="status"></div><div class="row"><button id="nb-fb-read" type="button">读取云端当前文字</button><button id="nb-fb-save" type="button" class="primary">保存到云端兜底缓存</button></div>';
+ document.body.append(fbDialog);
+
+ const crDialog=document.createElement('dialog');
+ crDialog.id='nb-cr-dialog';
+ crDialog.innerHTML='<button id="nb-cr-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>🖥️ 教室端状态与防乱关监控</h2><div class="nb-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="nb-cr-msg" class="nb-msg" role="status"></div><div id="nb-cr-meta" class="nb-meta"></div><div class="row" style="margin-bottom:12px"><button id="nb-cr-refresh" type="button">↻ 刷新状态</button><button id="nb-cr-ack" type="button" class="primary">✓ 全部标为已读</button></div><ul id="nb-cr-list" class="nb-list"></ul>';
+ document.body.append(crDialog);
+
+ const el=id=>document.getElementById(id);
+ let fbRevision=null,fbLoaded=false,fbBusy=false;
+ let latestStatus=null,crBusy=false;
+
+ function fmtTimeSec(iso){
+  if(!iso)return '暂无';
+  try{return new Date(iso).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}
+  catch{return String(iso);}
+ }
+ function fmtHHMM(iso){
+  if(!iso)return '';
+  try{return new Date(iso).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false});}
+  catch{return '';}
+ }
+ function isDaytimeChina(){
+  const h=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',hour12:false}).format(new Date()));
+  return h>=7&&h<22;
+ }
+ function isDangerType(type){
+  return type==='unexpected-exit'||type==='window-close-attempt';
+ }
+ function eventLabel(type){
+  if(type==='unexpected-exit')return '🔴 异常强杀重启';
+  if(type==='window-close-attempt')return '🔴 试图关闭窗口';
+  if(type==='window-hidden-manual')return '🟠 展示期手动隐藏';
+  return '🟡 断网恢复更新';
+ }
+
+ function getToastedSet(){
+  try{const arr=JSON.parse(localStorage.getItem(TOASTED_KEY)||'[]');return new Set(Array.isArray(arr)?arr:[]);}
+  catch{return new Set();}
+ }
+ function saveToastedSet(set){
+  try{localStorage.setItem(TOASTED_KEY,JSON.stringify([...set].slice(-100)));}catch{}
+ }
+
+ function showToast(ev){
+  const card=document.createElement('div');
+  card.className='nb-toast'+(isDangerType(ev.type)?' danger':'');
+  const head=document.createElement('div');
+  head.textContent=eventLabel(ev.type)+'：'+(ev.summary||'收到教室端通知');
+  const sub=document.createElement('small');
+  sub.textContent=fmtTimeSec(ev.createdAt)+' · 点击查看精准时间线';
+  card.append(head,sub);
+  card.onclick=()=>{card.remove();crDialog.showModal();renderCrDialog();};
+  toastHost.append(card);
+  setTimeout(()=>{card.remove();},9000);
+ }
+
+ // --- Dedicated Fallback Text Editor ---
+ function lockFb(v){
+  fbBusy=v;
+  el('nb-fb-read').disabled=v;
+  el('nb-fb-save').disabled=v||!fbLoaded;
+  el('nb-fb-title').disabled=v;
+  el('nb-fb-content').disabled=v;
+  el('nb-fb-clock').disabled=v;
+ }
+
+ async function readFallback(){
+  if(fbBusy)return;
+  if(!connection){el('nb-fb-msg').textContent='请先导入公告板编辑端连接文件。';return;}
+  fbLoaded=false;lockFb(true);
+  el('nb-fb-msg').textContent='正在读取云端兜底文字…';
+  try{
+   const r=await request('fallback-read',{known:null});
+   fbRevision=r.revision||null;
+   if(r.found&&r.fallback){
+    el('nb-fb-title').value=r.fallback.title||'';
+    el('nb-fb-content').value=r.fallback.content||'';
+    el('nb-fb-clock').checked=r.fallback.showClock!==false;
+    el('nb-fb-msg').textContent='已读取云端兜底文字（更新于 '+fmtTimeSec(r.updatedAt)+'）。';
+   }else{
+    el('nb-fb-title').value=el('nb-fb-title').value||'自习课纪律要求';
+    el('nb-fb-content').value=el('nb-fb-content').value||'1. 保持教室安静，不随意交谈或走动。\n2. 独立认真完成作业与复习任务。\n3. 爱护公物，保持桌面整洁。';
+    el('nb-fb-clock').checked=true;
+    el('nb-fb-msg').textContent='云端尚未保存兜底文字，编辑后点击「保存到云端兜底缓存」。';
+   }
+   fbLoaded=true;
+  }catch(e){
+   el('nb-fb-msg').textContent=e.status===400
+    ?'服务端尚未升级兜底文字接口。'
+    :('读取失败：'+e.message);
+  }finally{lockFb(false);}
+ }
+
+ async function saveFallback(){
+  if(fbBusy||!fbLoaded)return;
+  if(!connection){el('nb-fb-msg').textContent='请先导入公告板编辑端连接文件。';return;}
+  const title=el('nb-fb-title').value.trim();
+  const content=el('nb-fb-content').value.trim();
+  const showClock=el('nb-fb-clock').checked;
+  if(!title&&!content){el('nb-fb-msg').textContent='请至少填写标题或正文内容。';return;}
+  lockFb(true);
+  el('nb-fb-msg').textContent='正在保存到云端兜底缓存…';
+  try{
+   const r=await request('fallback-save',{expectedRevision:fbRevision,title,content,showClock});
+   fbRevision=r.revision||null;
+   el('nb-fb-msg').textContent='已保存到服务器端专用兜底缓存（'+fmtTimeSec(r.updatedAt)+'），教室端将在下一轮同步自动预缓存。';
+  }catch(e){
+   el('nb-fb-msg').textContent='未保存：'+e.message;
+   if(e.status===409)fbLoaded=false;
+  }finally{lockFb(false);}
+ }
+
+ fbBtn.onclick=()=>{
+  const md=document.getElementById('menuDialog');if(md&&md.open)md.close();
+  fbDialog.showModal();readFallback();
+ };
+ el('nb-fb-close').onclick=()=>fbDialog.close();
+ el('nb-fb-read').onclick=readFallback;
+ el('nb-fb-save').onclick=saveFallback;
+
+ // --- Shared 4-Color Classroom Status Receiver ---
+ function evaluateCrState(status){
+  const events=Array.isArray(status?.events)?status.events:[];
+  const unreadEvents=events.filter(e=>e&&!e.readAt);
+  const hasDangerUnread=unreadEvents.some(e=>isDangerType(e.type));
+  const hasWarnUnread=unreadEvents.length>0;
+  const lastMs=status?.lastSeenAt?Date.parse(status.lastSeenAt):NaN;
+  const threshold=isDaytimeChina()?OFFLINE_DAY_MS:OFFLINE_NIGHT_MS;
+  const offlineAge=Number.isFinite(lastMs)?Date.now()-lastMs:Infinity;
+  const isOffline=!Number.isFinite(lastMs)||offlineAge>threshold;
+  const activeWins=Array.isArray(status?.activeWindows)?status.activeWindows:[];
+  const noticeVisible=activeWins.includes('notice');
+  const todayStr=typeof chinaToday==='function'?chinaToday():'';
+  const localTodayRev=typeof revisions!=='undefined'&&todayStr?revisions.get(todayStr):null;
+  const targetNoticeRev=status?.latest?.noticeRevision||localTodayRev||null;
+  const targetDate=status?.latest?.date||todayStr;
+  let noticeDelivered=true;
+  if(targetNoticeRev){
+   noticeDelivered=status.displayedNoticeDate===targetDate&&status.displayedNoticeRevision===targetNoticeRev;
+  }
+
+  if(hasDangerUnread){
+   return {color:'is-red',label:isMobile?'异常':'⚠️ 教室异常告警',noticeDelivered,noticeVisible,isOffline};
+  }
+  if(isOffline){
+   const mins=Number.isFinite(lastMs)?Math.max(1,Math.round(offlineAge/60000)):0;
+   return {color:'is-red',label:mins?(isMobile?'失联'+mins+'分':'教室失联 '+mins+'分'):'教室未在线',noticeDelivered,noticeVisible,isOffline};
+  }
+  if(!noticeDelivered){
+   return {color:'is-amber',label:isMobile?'待送达':'同步中 · 待送达',noticeDelivered,noticeVisible,isOffline};
+  }
+  if(hasWarnUnread){
+   return {color:'is-amber',label:isMobile?'有提示':'有新提示 · '+fmtHHMM(status.lastSeenAt),noticeDelivered,noticeVisible,isOffline};
+  }
+  if(noticeVisible){
+   return {color:'is-green',label:isMobile?'已亮屏':'已亮屏送达 · '+fmtHHMM(status.lastSeenAt),noticeDelivered,noticeVisible,isOffline};
+  }
+  return {color:'is-blue',label:isMobile?'待命':'在线待命 · '+fmtHHMM(status.lastSeenAt),noticeDelivered,noticeVisible,isOffline};
+ }
+
+ function updateCrButton(){
+  crBtn.classList.remove('is-green','is-blue','is-amber','is-red');
+  const badge=el('nb-cr-unread'),text=el('nb-cr-text');
+  if(!connection||!latestStatus){text.textContent=isMobile?'教室':'教室端';badge.hidden=true;return;}
+  const unread=Number(latestStatus.unreadCount||0);
+  badge.hidden=unread<=0;badge.textContent=unread>99?'99+':String(unread);
+  const st=evaluateCrState(latestStatus);
+  crBtn.classList.add(st.color);
+  text.textContent=st.label;
+ }
+
+ function renderCrDialog(){
+  const meta=el('nb-cr-meta'),list=el('nb-cr-list'),ack=el('nb-cr-ack');
+  meta.replaceChildren();list.replaceChildren();
+  if(!latestStatus){ack.disabled=true;return;}
+  const st=evaluateCrState(latestStatus);
+  const dates=Array.isArray(latestStatus.cachedDutyDates)?latestStatus.cachedDutyDates:[];
+  const range=dates.length?(dates[0]+' ~ '+dates[dates.length-1]+'（'+dates.length+'天）'):'暂无';
+  const wins=Array.isArray(latestStatus.activeWindows)&&latestStatus.activeWindows.length
+   ?latestStatus.activeWindows.map(w=>w==='duty'?'值日展示':w==='notice'?'公告板':w).join('、')
+   :'后台托盘静默运行';
+  const deliveryText=!st.noticeDelivered
+   ?'待教室拉取最新公告'
+   :(st.noticeVisible?'已亮屏展示最新公告':'已同步最新（当前未亮屏）');
+  for(const [k,v,cls] of [
+   ['公告送达与亮屏',deliveryText,st.isOffline?'danger':(!st.noticeDelivered?'warn':(st.noticeVisible?'ok':''))],
+   ['当前亮屏窗口',wins,st.noticeVisible?'ok':''],
+   ['最近在线时间',fmtTimeSec(latestStatus.lastSeenAt),st.isOffline?'danger':''],
+   ['教室已预存值日',range,'']
+  ]){
+   const d=document.createElement('div');d.className='nb-card'+(cls?' '+cls:'');
+   const s=document.createElement('small');s.textContent=k;
+   const b=document.createElement('strong');b.textContent=v;
+   d.append(s,b);meta.append(d);
+  }
+  const events=Array.isArray(latestStatus.events)?latestStatus.events:[];
+  ack.disabled=!events.some(e=>!e.readAt);
+  if(!events.length){
+   const li=document.createElement('li');li.className='nb-item';li.textContent='暂无异常关闭或断网记录，教室端运行平稳。';list.append(li);return;
+  }
+  for(const ev of events){
+   const danger=isDangerType(ev.type);
+   const li=document.createElement('li');
+   li.className='nb-item'+(!ev.readAt?' unread':'')+(danger?' danger':'');
+   const head=document.createElement('div');head.className='nb-item-head';
+   const tag=document.createElement('span');tag.className='nb-tag';
+   tag.textContent=eventLabel(ev.type);
+   const time=document.createElement('span');time.textContent=fmtTimeSec(ev.createdAt)+(ev.readAt?' · 已读':' · 未读');
+   head.append(tag,time);
+   const body=document.createElement('div');body.textContent=ev.summary||'';
+   li.append(head,body);list.append(li);
+  }
+ }
+
+ async function fetchCrStatus(manual=false){
+  if(!connection||crBusy)return;
+  crBusy=true;el('nb-cr-refresh').disabled=true;
+  if(manual)el('nb-cr-msg').textContent='正在获取教室端状态…';
+  try{
+   const r=await request('classroom-status-read');
+   latestStatus=r.status||{lastSeenAt:null,cachedDutyDates:[],activeWindows:[],events:[],unreadCount:0};
+   updateCrButton();
+   if(crDialog.open)renderCrDialog();
+   el('nb-cr-msg').textContent='状态已更新（精确到秒，与值日管理端共用已读记录）。';
+   const toasted=getToastedSet();let added=false;
+   for(const ev of (latestStatus.events||[]).filter(e=>e&&e.id&&!e.readAt).slice(0,3)){
+    if(!toasted.has(ev.id)){toasted.add(ev.id);added=true;showToast(ev);}
+   }
+   if(added)saveToastedSet(toasted);
+  }catch(e){
+   if(manual||crDialog.open){
+    el('nb-cr-msg').textContent=e.status===400
+     ?'服务端尚未升级教室端通知接口。'
+     :('获取教室端状态失败：'+e.message);
+   }
+  }finally{crBusy=false;el('nb-cr-refresh').disabled=false;}
+ }
+
+ async function ackCrStatus(){
+  if(!connection||crBusy)return;
+  crBusy=true;el('nb-cr-ack').disabled=true;el('nb-cr-msg').textContent='正在标记已读…';
+  try{
+   await request('classroom-status-ack',{all:true});
+   if(latestStatus){
+    const nowIso=new Date().toISOString();
+    latestStatus.unreadCount=0;
+    latestStatus.events=(latestStatus.events||[]).map(e=>({...e,readAt:e.readAt||nowIso}));
+   }
+   updateCrButton();renderCrDialog();
+   el('nb-cr-msg').textContent='已全部标为已读。';
+  }catch(e){
+   el('nb-cr-msg').textContent='标记失败：'+e.message;
+  }finally{crBusy=false;}
+ }
+
+ crBtn.onclick=()=>{crDialog.showModal();renderCrDialog();fetchCrStatus(true);};
+ el('nb-cr-close').onclick=()=>crDialog.close();
+ el('nb-cr-refresh').onclick=()=>fetchCrStatus(true);
+ el('nb-cr-ack').onclick=ackCrStatus;
+
+ setInterval(()=>{if(!document.hidden&&connection)fetchCrStatus(false);},POLL_MS);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&connection)fetchCrStatus(false);});
+ setTimeout(()=>{updateCrButton();if(connection)fetchCrStatus(false);},500);
+})();
+</script>
+</body></html>
