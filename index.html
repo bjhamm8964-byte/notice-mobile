@@ -599,30 +599,43 @@ for(const dialog of document.querySelectorAll('dialog')){
   .nb-close-btn.is-closed{background:#ecfdf5!important;border-color:#86efac!important;color:#166534!important}
   .nb-btn-clear{background:#fef2f2!important;border-color:#fca5a5!important;color:#b91c1c!important;font-weight:600}
   .nb-btn-clear:hover:not(:disabled){background:#fee2e2!important;border-color:#ef4444!important}
-  #nb-fb-dialog,#nb-cr-dialog{width:min(680px,94vw);max-height:86dvh;border:1px solid #cddcd3;border-radius:16px;padding:20px 22px 18px;color:#173d30;background:#fff;font:15px/1.6 system-ui,-apple-system,sans-serif}
+  #nb-fb-dialog,#nb-cr-dialog{width:min(680px,calc(100vw - 20px));max-height:90dvh;border:1px solid #cddcd3;border-radius:16px;padding:18px 20px 16px;color:#173d30;background:#fff;font:15px/1.5 system-ui,-apple-system,sans-serif}
   #nb-fb-dialog{overflow:auto}
   #nb-cr-dialog{overflow:hidden}
   #nb-cr-dialog[open]{display:flex;flex-direction:column}
   #nb-fb-dialog::backdrop,#nb-cr-dialog::backdrop{background:#102c2066}
-  #nb-fb-dialog h2,#nb-cr-dialog h2{margin:0 42px 8px 0;font-size:20px}
-  .nb-x{position:absolute;right:14px;top:14px;font-size:22px;padding:2px 10px;min-height:36px;border:1px solid #d5e0d8;border-radius:8px;background:#f4f7f5;cursor:pointer}
+  #nb-fb-dialog h2,#nb-cr-dialog h2{margin:0 42px 6px 0;font-size:19px;line-height:1.3}
+  .nb-x{position:absolute;right:12px;top:12px;width:36px;height:36px;min-height:36px;font-size:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d5e0d8;border-radius:9px;background:#f4f7f5;cursor:pointer}
   .nb-top{flex:0 0 auto}
-  .nb-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#556e61;margin:0 0 8px}
+  .nb-legend{display:flex;gap:6px 10px;flex-wrap:wrap;font-size:12px;color:#556e61;margin:0 0 6px;line-height:1.4}
   #nb-fb-dialog label{display:block;font-size:13px;color:#556e61;margin:10px 0 5px}
   #nb-fb-title{width:100%;padding:10px 12px;border:1px solid #c7d6ca;border-radius:8px;font:15px inherit}
   #nb-fb-content{width:100%;height:190px;padding:11px 12px;border:1px solid #c7d6ca;border-radius:8px;font:15px/1.6 inherit;resize:vertical}
   .nb-check{display:inline-flex!important;align-items:center;gap:8px;margin-top:10px;cursor:pointer}
   .nb-check input{width:18px;height:18px;margin:0}
-  .nb-msg{font-size:13px;color:#4f6c5e;min-height:20px;margin:8px 0}
-  .nb-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:8px 0 12px}
-  .nb-card{background:#f5f9f6;border:1px solid #dce6de;border-radius:10px;padding:9px 12px}
-  .nb-card small{display:block;font-size:12px;color:#62786c}
-  .nb-card strong{font-size:14px;color:#173d30}
+  .nb-msg{font-size:12px;color:#4f6c5e;min-height:18px;margin:4px 0 6px;line-height:1.4}
+  .nb-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0 10px}
+  .nb-card{background:#f5f9f6;border:1px solid #dce6de;border-radius:10px;padding:8px 10px;min-width:0}
+  .nb-card small{display:block;font-size:11px;color:#62786c;line-height:1.3}
+  .nb-card strong{display:block;font-size:13px;color:#173d30;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
   .nb-card.ok{background:#f0fdf4;border-color:#86efac}
   .nb-card.warn{background:#fffbeb;border-color:#fcd34d}
   .nb-card.danger{background:#fef2f2;border-color:#fca5a5}
-  .nb-list-bar{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#5b7367;padding:8px 2px 6px;border-top:1px solid #e4ede6}
-  .nb-list-wrap{flex:1 1 auto;min-height:0;max-height:min(320px,38dvh);overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+  .nb-cr-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
+  .nb-cr-actions button{min-width:0;width:100%;min-height:40px;padding:7px 10px;border-radius:9px;font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nb-cr-actions #nb-cr-close-notice{grid-column:1/-1}
+  .nb-list-bar{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#5b7367;padding:7px 2px 6px;border-top:1px solid #e4ede6}
+  .nb-list-wrap{flex:1 1 auto;min-height:150px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px;-webkit-overflow-scrolling:touch}
+  @media(max-width:600px){
+   #nb-cr-dialog{padding:14px 13px 12px;border-radius:16px}
+   #nb-cr-dialog h2{font-size:17px;margin:0 40px 5px 0}
+   .nb-legend{font-size:11px;gap:4px 8px}
+   .nb-meta{gap:6px;margin:6px 0 8px}
+   .nb-card{padding:7px 9px}
+   .nb-card strong{font-size:12.5px}
+   .nb-cr-actions{gap:7px;margin:0 0 8px}
+   .nb-cr-actions button{min-height:40px;padding:6px 8px;font-size:13px}
+  }
   .nb-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
   .nb-item{border:1px solid #dce6de;border-radius:10px;padding:10px 12px;background:#fafcfa;overflow-wrap:anywhere;word-break:break-word}
   .nb-item.unread{border-color:#f59e0b;background:#fffbeb}
@@ -680,7 +693,7 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  const crDialog=document.createElement('dialog');
  crDialog.id='nb-cr-dialog';
- crDialog.innerHTML='<button id="nb-cr-close" class="nb-x" type="button" aria-label="关闭">×</button><div class="nb-top"><h2>🖥️ 教室端状态与防乱关监控</h2><div class="nb-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="nb-cr-msg" class="nb-msg" role="status"></div><div id="nb-cr-meta" class="nb-meta"></div><div class="row" style="margin-bottom:10px"><button id="nb-cr-refresh" type="button">↻ 刷新状态</button><button id="nb-cr-close-notice" class="nb-close-btn" type="button">⏹ 远程关闭公告窗</button><button id="nb-cr-clear" type="button" class="nb-btn-clear">🗑️ 全部清除</button></div></div><div class="nb-list-bar"><span id="nb-cr-list-count">异常与运行记录</span><span>独立滚动 · 最多保留 30 条</span></div><div class="nb-list-wrap"><ul id="nb-cr-list" class="nb-list"></ul></div>';
+ crDialog.innerHTML='<button id="nb-cr-close" class="nb-x" type="button" aria-label="关闭">×</button><div class="nb-top"><h2>🖥️ 教室端状态与防乱关监控</h2><div class="nb-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="nb-cr-msg" class="nb-msg" role="status"></div><div id="nb-cr-meta" class="nb-meta"></div><div class="nb-cr-actions"><button id="nb-cr-refresh" type="button">↻ 刷新状态</button><button id="nb-cr-clear" type="button" class="nb-btn-clear">🗑️ 全部清除</button><button id="nb-cr-close-notice" class="nb-close-btn" type="button">⏹ 远程关闭公告窗</button></div></div><div class="nb-list-bar"><span id="nb-cr-list-count">异常与运行记录</span><span>独立滚动 · 最多保留 30 条</span></div><div class="nb-list-wrap"><ul id="nb-cr-list" class="nb-list"></ul></div>';
  document.body.append(crDialog);
 
  const el=id=>document.getElementById(id);
@@ -789,14 +802,14 @@ for(const dialog of document.querySelectorAll('dialog')){
     const t=fmtHHMMSS(closeTrack.confirmedAt||latestStatus?.lastSeenAt);
     b.classList.add('is-closed');
     b.textContent=t?('✓ 公告窗已关闭 ('+t+')'):'✓ 教室公告窗已关闭';
-    b.title='教室端已确认关闭公告板窗口（点击可再次校验状态）';
+    b.title='教室端已确认关闭公告板窗口；点击仅刷新最新状态（防误触，仅亮屏变红时才发送关闭指令）';
    }else if(closeTrack.phase==='timeout'){
     b.classList.add('is-closing');
     b.textContent='⚠️ 待教室确认关闭（点此重试）';
     b.title='暂未收到教室关闭回执，教室可能离线或休眠；点击重新发送关闭指令';
    }else if(!connection||!latestStatus){
-    b.textContent=b===dlgBtn?'⏹ 远程关闭公告窗':'⏹ 关闭教室公告窗';
-    b.title='远程关闭教室大屏上的公告板窗口（露出后方值日展示）';
+    b.textContent=b===dlgBtn?'↻ 检查教室公告窗':'⏹ 关闭教室公告窗';
+    b.title='点击刷新教室端最新状态，确认亮屏后再关闭';
    }else if(noticeVisible){
     b.classList.add('is-open');
     b.textContent=b===dlgBtn?'⏹ 远程关闭公告窗':'⏹ 关闭教室公告窗';
@@ -805,7 +818,7 @@ for(const dialog of document.querySelectorAll('dialog')){
     const t=fmtHHMM(latestStatus.lastSeenAt);
     b.classList.add('is-closed');
     b.textContent=t?('✓ 教室公告窗已关闭 · '+t):'✓ 教室公告窗已关闭';
-    b.title='教室端当前未亮屏显示公告板（最近在线 '+fmtTimeSec(latestStatus.lastSeenAt)+'）；点击可再次下发关闭指令并校验';
+    b.title='教室端当前未亮屏显示公告板（最近在线 '+fmtTimeSec(latestStatus.lastSeenAt)+'）；点击仅刷新最新状态（防误触）';
    }
   }
  }
@@ -1080,12 +1093,28 @@ for(const dialog of document.querySelectorAll('dialog')){
    return;
   }
   if(crBusy)return;
+  const setFeedback=t=>{el('nb-cr-msg').textContent=t;if(typeof say==='function')say(t);};
+  const activeWins=Array.isArray(latestStatus?.activeWindows)?latestStatus.activeWindows:[];
+  const isVisible=activeWins.includes('notice');
+  // Anti-misclick guard: only fire remote close when notice window is actually red/open (or retrying after timeout).
+  if(closeTrack.phase!=='timeout'&&(!latestStatus||closeTrack.phase==='confirmed'||!isVisible)){
+   const hadStatus=!!latestStatus;
+   await fetchCrStatus(true);
+   const nowWins=Array.isArray(latestStatus?.activeWindows)?latestStatus.activeWindows:[];
+   if(nowWins.includes('notice')){
+    setFeedback('检测到教室公告窗当前正亮屏，按钮已变红，请再点一次即可远程关闭。');
+    showBannerToast('检测到教室公告窗正亮屏','按钮已变为红色，再点一次即可远程关闭','info',4500);
+   }else{
+    setFeedback(hadStatus?'✓ 教室公告窗已处于关闭状态（已刷新最新状态，未重复发送指令）':'已刷新最新状态：教室公告窗当前未亮屏');
+    showBannerToast('✓ 教室公告窗已关闭','已刷新最新状态，防误触未重复发送关闭指令','ok',3500);
+   }
+   return;
+  }
   clearCloseTimers();
   crBusy=true;
   closeTrack.phase='sending';
   closeTrack.confirmedAt=null;
   updateCloseButtons();
-  const setFeedback=t=>{el('nb-cr-msg').textContent=t;if(typeof say==='function')say(t);};
   setFeedback('正在向教室发送关闭公告窗指令…');
   try{
    const res=await request('classroom-window-cmd',{target:'notice',command:'close'});
@@ -1093,9 +1122,9 @@ for(const dialog of document.querySelectorAll('dialog')){
    closeTrack.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
    closeTrack.phase='waiting';
    updateCloseButtons();
-   setFeedback('⏳ 已下发关闭指令，正在自动核验教室是否关闭（约 30 秒内确认）…');
+   setFeedback('⏳ 已下发关闭指令，正在自动核验教室是否关闭（约 15 秒内确认）…');
    showBannerToast('⏳ 已下发关闭教室公告窗指令','教室关闭后将自动弹出绿色确认提示','info',6000);
-   for(const delay of [4000,10000,18000,28000,38000,52000]){
+   for(const delay of [3000,8000,15000,24000,36000,50000]){
     closeTrack.timers.push(setTimeout(()=>{if(closeTrack.phase==='waiting')fetchCrStatus(false);},delay));
    }
    closeTrack.timers.push(setTimeout(async()=>{
