@@ -946,49 +946,127 @@ document.addEventListener('paste',async e=>{
   }finally{crBusy=false;updateCloseButtons();}
  }
 
- // Hook global publish calls so status immediately transitions to pending and polls for classroom delivery receipt.
- if(typeof window.request==='function'&&!window.request.__nbCrWrapped){
-  const origRequest=window.request;
-  const wrapped=async function(action,options={}){
-   const res=await origRequest.apply(this,arguments);
-   if(action==='publish'&&res&&res.revision){
-    const pubDate=options.date||(typeof activeDate!=='undefined'?activeDate:'');
-    const todayStr=typeof chinaToday==='function'?chinaToday():'';
-    if(pubDate&&pubDate===todayStr){
-     localPublishedRev=res.revision;
-     localPublishedDate=pubDate;
-     if(closeTrack.phase==='confirmed'||closeTrack.phase==='timeout'){
-      clearCloseTimers();
-      closeTrack.phase='idle';
-      closeTrack.confirmedAt=null;
+  // --- Safe Auto-Sync Cloud Draft (Scheme A: open / focus / date change, never overwrites unsaved local edits) ---
+  const SYNCED_DRAFT_KEY='notice-synced-draft-meta-v1';
+  function readSyncedDraftMeta(){
+   try{const m=JSON.parse(localStorage.getItem(SYNCED_DRAFT_KEY)||'{}');return m&&typeof m==='object'?m:{};}
+   catch{return {};}
+  }
+  function saveSyncedDraftMeta(date,rev,sig){
+   if(!date||!rev)return;
+   try{
+    const m=readSyncedDraftMeta();
+    m[date]={revision:rev,signature:sig};
+    const keys=Object.keys(m).sort().slice(-14);
+    localStorage.setItem(SYNCED_DRAFT_KEY,JSON.stringify(Object.fromEntries(keys.map(k=>[k,m[k]]))));
+   }catch{}
+  }
+  function isDefaultBlankDraft(d){
+   if(!d||!Array.isArray(d.items))return true;
+   if(d.items.length===0)return true;
+   if(d.items.length===1&&d.items[0].id==='title'&&d.items[0].text==='公告板')return true;
+   return false;
+  }
+  let lastAutoDraftAt=0,lastAutoDraftDate='',autoDraftBusy=false;
+  async function autoSyncNoticeDraft(force=false){
+   if(document.hidden||autoDraftBusy||!connection)return;
+   if(typeof pending!=='undefined'&&pending)return;
+   if(typeof noticeBusy==='function'&&noticeBusy())return;
+   if(typeof activeDate==='undefined'||typeof draft==='undefined'||typeof prepareCloudNoticeDraft!=='function')return;
+   const date=activeDate,gen=typeof dateGeneration!=='undefined'?dateGeneration:0;
+   const now=Date.now();
+   if(!force&&lastAutoDraftDate===date&&now-lastAutoDraftAt<15_000)return;
+   lastAutoDraftAt=now;lastAutoDraftDate=date;
+   autoDraftBusy=true;
+   const curSig=JSON.stringify(draft);
+   const meta=readSyncedDraftMeta()[date]||null;
+   const knownRev=(typeof revisions!=='undefined'?revisions.get(date):null)||meta?.revision||null;
+   try{
+    const d=await request('draft',{date});
+    if(activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+    if(!d||!d.found||!d.revision)return;
+    if(typeof revisions!=='undefined')revisions.set(date,d.revision);
+    if(knownRev&&d.revision===knownRev&&meta?.signature===curSig)return;
+    const isClean=(typeof dirty!=='undefined'&&!dirty)||isDefaultBlankDraft(draft)||(meta&&meta.signature===curSig);
+    if(!isClean){
+     if(!knownRev||d.revision!==knownRev){
+      if(typeof say==='function')say(date+' · 云端已有更新草稿，可点「读取云端草稿」核对同步');
      }
-     updateCrButton();
-     if(crDialog.open)renderCrDialog();
-     while(publishTimers.length)clearTimeout(publishTimers.pop());
-     for(const delay of [6000,18000,36000]){
-      publishTimers.push(setTimeout(()=>{if(connection)fetchCrStatus(false);},delay));
+     return;
+    }
+    const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);
+    if(activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+    if(JSON.stringify(next)===curSig){
+     saveSyncedDraftMeta(date,d.revision,curSig);
+     return;
+    }
+    if(typeof checkpoint==='function')checkpoint();
+    draft=next;
+    if(typeof selected!=='undefined')selected=null;
+    if(typeof images!=='undefined')images=prepared;
+    if(typeof dirty!=='undefined')dirty=false;
+    if(typeof controls==='function')controls();
+    const nextSig=JSON.stringify(draft);
+    if(typeof cachePut==='function')await cachePut('draft|'+date,{date,draft:structuredClone(draft)}).catch(()=>{});
+    saveSyncedDraftMeta(date,d.revision,nextSig);
+    if(typeof say==='function')say(date+' · 已自动同步云端最新草稿'+detail);
+   }catch{}
+   finally{autoDraftBusy=false;}
+  }
+
+  // Hook global publish calls so status immediately transitions to pending and polls for classroom delivery receipt.
+  if(typeof window.request==='function'&&!window.request.__nbCrWrapped){
+   const origRequest=window.request;
+   const wrapped=async function(action,options={}){
+    const res=await origRequest.apply(this,arguments);
+    if(action==='publish'&&res&&res.revision){
+     const pubDate=options.date||(typeof activeDate!=='undefined'?activeDate:'');
+     if(pubDate&&typeof draft!=='undefined')saveSyncedDraftMeta(pubDate,res.revision,JSON.stringify(draft));
+     const todayStr=typeof chinaToday==='function'?chinaToday():'';
+     if(pubDate&&pubDate===todayStr){
+      localPublishedRev=res.revision;
+      localPublishedDate=pubDate;
+      if(closeTrack.phase==='confirmed'||closeTrack.phase==='timeout'){
+       clearCloseTimers();
+       closeTrack.phase='idle';
+       closeTrack.confirmedAt=null;
+      }
+      updateCrButton();
+      if(crDialog.open)renderCrDialog();
+      while(publishTimers.length)clearTimeout(publishTimers.pop());
+      for(const delay of [6000,18000,36000]){
+       publishTimers.push(setTimeout(()=>{if(connection)fetchCrStatus(false);},delay));
+      }
      }
     }
-   }
-   return res;
+    return res;
+   };
+   wrapped.__nbCrWrapped=true;
+   window.request=wrapped;
+  }
+
+  closeWinBtn.onclick=()=>{
+   const md=document.getElementById('menuDialog');if(md&&md.open)md.close();
+   remoteCloseNoticeWindow();
   };
-  wrapped.__nbCrWrapped=true;
-  window.request=wrapped;
- }
+  crBtn.onclick=()=>{crDialog.showModal();renderCrDialog();fetchCrStatus(true);};
+  el('nb-cr-close').onclick=()=>crDialog.close();
+  el('nb-cr-refresh').onclick=()=>fetchCrStatus(true);
+  el('nb-cr-close-notice').onclick=remoteCloseNoticeWindow;
+  el('nb-cr-clear').onclick=clearAllCrEvents;
 
- closeWinBtn.onclick=()=>{
-  const md=document.getElementById('menuDialog');if(md&&md.open)md.close();
-  remoteCloseNoticeWindow();
- };
- crBtn.onclick=()=>{crDialog.showModal();renderCrDialog();fetchCrStatus(true);};
- el('nb-cr-close').onclick=()=>crDialog.close();
- el('nb-cr-refresh').onclick=()=>fetchCrStatus(true);
- el('nb-cr-close-notice').onclick=remoteCloseNoticeWindow;
- el('nb-cr-clear').onclick=clearAllCrEvents;
-
- setInterval(()=>{if(!document.hidden&&connection)fetchCrStatus(false);},POLL_MS);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&connection)fetchCrStatus(false);});
- setTimeout(()=>{updateCrButton();if(connection)fetchCrStatus(false);},500);
+  const triggerNoticeAuto=(force=false)=>{
+   if(document.hidden||!connection)return;
+   fetchCrStatus(false);
+   autoSyncNoticeDraft(force);
+  };
+  setInterval(()=>{if(!document.hidden&&connection)fetchCrStatus(false);},POLL_MS);
+  document.addEventListener('visibilitychange',()=>triggerNoticeAuto(false));
+  window.addEventListener('focus',()=>triggerNoticeAuto(false));
+  window.addEventListener('online',()=>triggerNoticeAuto(false));
+  const workDateEl=document.getElementById('workDate');
+  if(workDateEl)workDateEl.addEventListener('change',()=>setTimeout(()=>autoSyncNoticeDraft(true),250));
+  setTimeout(()=>{updateCrButton();triggerNoticeAuto(true);},600);
 })();
 </script>
 </body></html>
