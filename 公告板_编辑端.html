@@ -518,15 +518,21 @@ document.addEventListener('paste',async e=>{
 
   .nb-sec-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px;font-weight:800;color:#184a37}
   .nb-rule-list{display:grid;gap:8px}
-  .nb-rule{background:#f7faf8;border:1px solid #dce6de;border-radius:11px;padding:9px 10px;display:grid;gap:7px}
+  .nb-rule{background:#f7faf8;border:1px solid #dce6de;border-radius:11px;padding:9px 10px;display:grid;gap:8px}
   .nb-rule-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .nb-rule input[type=text],.nb-rule select,.nb-rule input[type=time],.nb-cfg-grid input[type=time]{border:1px solid #c6d6cb;border-radius:7px;padding:5px 7px;font-size:13px;background:#fff;color:#17332d}
+  #nb-cr-dialog input{width:auto;margin:0;padding:5px 7px;min-height:0}
+  #nb-cr-dialog input[type=checkbox]{width:17px!important;height:17px!important;padding:0!important;margin:0!important;flex:0 0 auto;accent-color:#1d6b4e;cursor:pointer}
+  #nb-cr-dialog .nb-rule input[type=text]{flex:1 1 110px;min-width:90px;width:auto!important;margin:0!important;padding:5px 8px!important;border:1px solid #c6d6cb;border-radius:7px;font-size:13px;background:#fff;color:#17332d}
+  #nb-cr-dialog .nb-rule select{width:auto!important;margin:0!important;padding:5px 7px!important;border:1px solid #c6d6cb;border-radius:7px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto}
+  #nb-cr-dialog .nb-rule input[type=time],#nb-cr-dialog .nb-cfg-grid input[type=time]{width:auto!important;min-width:96px;margin:0!important;padding:5px 7px!important;border:1px solid #c6d6cb;border-radius:7px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto}
+  .nb-lock-check{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#991b1b;cursor:pointer;white-space:nowrap;flex-shrink:0}
   .nb-days{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
   .nb-day{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;border:1px solid #cbd9ce;background:#fff;color:#4a6659;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
   .nb-day.on{background:#1d6b4e;border-color:#1d6b4e;color:#fff}
   .nb-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;font-size:13px;color:#214739}
-  .nb-toggle-row label{display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+  .nb-toggle-row label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap}
   .nb-cfg-grid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:#486356}
+  .nb-cfg-grid label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
   .nb-actions-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .nb-maint{background:#fffaf9;border:1px solid #f5c6c2;border-radius:13px;padding:11px 12px;display:grid;gap:8px}
 
@@ -1087,14 +1093,14 @@ document.addEventListener('paste',async e=>{
    div.innerHTML=`
     <div class="nb-rule-top">
      <input type="checkbox" class="r-en" title="启用">
-     <input type="text" class="r-name" style="width:118px;flex:1;min-width:90px" placeholder="时段名称">
+     <input type="text" class="r-name" placeholder="时段名称">
      <select class="r-target"><option value="notice">📋 公告板</option><option value="duty">🧹 值日表</option></select>
      <input type="time" class="r-open"><span>~</span><input type="time" class="r-close">
      <button type="button" class="nb-del-btn r-del">删</button>
     </div>
     <div class="nb-rule-top" style="justify-content:space-between">
      <div class="nb-days"></div>
-     <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:#991b1b;cursor:pointer"><input type="checkbox" class="r-lock"> 🔒 自动全屏锁</label>
+     <label class="nb-lock-check"><input type="checkbox" class="r-lock"> 🔒 自动全屏锁</label>
     </div>
    `;
    div.querySelector('.r-en').checked=rule.enabled!==false;
@@ -1268,16 +1274,27 @@ document.addEventListener('paste',async e=>{
   try{
    const res=await request('classroom-window-cmd',{target,command});
    const cmdMs=res?.command?.createdAt?Date.parse(res.command.createdAt):Date.now();
-   if(pendingCmd)pendingCmd.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
-   el('nb-cr-msg').textContent='⏳ 已下发「'+label+'」，等待教室回执（约 3~15 秒）…';
-   for(const delay of [2500,6000,12000,20000,32000]){
+   if(pendingCmd){
+    pendingCmd.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
+    pendingCmd.desiredSeq=Number(res?.desiredState?.seq)||0;
+   }
+   el('nb-cr-msg').textContent='⏳ 已下发「'+label+'」，等待教室回执（约 1~5 秒）…';
+   for(const delay of [1500,4000,9000,18000,30000]){
     cmdPollTimers.push(setTimeout(()=>{if(pendingCmd)fetchCrStatus(false);},delay));
    }
    cmdPollTimers.push(setTimeout(()=>{
     if(!pendingCmd)return;
+    const seq=pendingCmd.desiredSeq||0;
     pendingCmd=null;
+    const acked=Number(latestStatus?.ackedDesiredSeq)||0;
+    const st=latestStatus?evaluateCrState(latestStatus):null;
     el('nb-cr-msg').className='nb-status-msg err';
-    el('nb-cr-msg').textContent='⚠️ 暂未收到教室回执（教室可能离线或休眠），可稍后点右上角刷新';
+    if(st&&!st.isOffline&&seq>0&&acked>=seq){
+     const curTop=st.topWindow==='notice'?'公告板':(st.topWindow==='duty'?'值日表':'无窗口');
+     el('nb-cr-msg').textContent='⚠️ 教室已收到指令，但当前最前仍为「'+curTop+'」，请点右上角刷新核对或升级教室端 EXE';
+    }else{
+     el('nb-cr-msg').textContent='⚠️ 暂未收到教室回执（教室可能离线或休眠），可稍后点右上角刷新';
+    }
     renderRemoteTab();
    },38000));
   }catch(err){
@@ -1446,7 +1463,9 @@ document.addEventListener('paste',async e=>{
  el('nb-close-duty').onclick=()=>sendCommand('duty','close','关闭值日表');
  el('nb-lock-switch').onclick=()=>{
   const locked=latestStatus?.studentLock===true;
-  sendCommand('system',locked?'unlock':'lock',locked?'解除全屏学生锁':'开启全屏学生锁');
+  const hasOpen=Array.isArray(latestStatus?.activeWindows)&&latestStatus.activeWindows.length>0;
+  const lockTarget=(!locked&&!hasOpen)?'notice':'system';
+  sendCommand(lockTarget,locked?'unlock':'lock',locked?'解除全屏学生锁':'开启全屏学生锁');
  };
  el('nb-cr-clear').onclick=clearAllCrEvents;
  el('nb-pending-cancel').onclick=async()=>{
@@ -1492,5 +1511,6 @@ document.addEventListener('paste',async e=>{
  if(workDateEl)workDateEl.addEventListener('change',()=>setTimeout(()=>autoSyncNoticeDraft(true),250));
  setTimeout(()=>{updateCrButton();triggerNoticeAuto(true);},600);
 })();
+
 </script>
 </body></html>
