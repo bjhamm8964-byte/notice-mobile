@@ -43,7 +43,7 @@ function download(name,data,type){const u=URL.createObjectURL(new Blob([data],{t
 function validDraft(d){return d&&/^#[0-9a-f]{6}$/i.test(d.bg)&&Array.isArray(d.items)&&d.items.length<=100&&d.items.every(i=>['text','image'].includes(i.type)&&['x','y','w'].every(k=>Number.isFinite(i[k]))&&i.w>0&&(i.type==='text'?typeof i.text==='string'&&Number.isFinite(i.size)&&i.size>=12&&i.size<=240&&/^#[0-9a-f]{6}$/i.test(i.color)&&(i.textBg===undefined||/^#[0-9a-f]{6}$/i.test(i.textBg)):/^data:image\/(png|jpeg|webp);base64,/.test(i.src)&&Number.isFinite(i.h)&&i.h>0))}
 $('draftFile').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>40000000)throw Error('草稿文件过大');const d=JSON.parse(await f.text());if(!['notice-draft-v1','homework-draft-v1'].includes(d.schema)||!validDraft(d.draft))throw Error('草稿格式不正确');checkpoint();draft=d.draft;selected=null;await loadImages();controls();save()}catch(e){say(e.message)}e.target.value=''};
 
-const DEFAULT_SERVER="https://env-00jy6y6pyw22.dev-hz.cloudbasefunction.cn/notice-sync";
+const DEFAULT_SERVER="https://your-unicloud-url/notice-sync";
 function chinaToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())}
 function dateOK(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s}
 let activeDate=dateOK(params.get('date'))?params.get('date'):chinaToday(),dateGeneration=0,viewBusy=false,followToday=!params.has('date'),serverBase=DEFAULT_SERVER,dbPromise;
@@ -263,7 +263,7 @@ async function prepareCloudNoticeDraft(result,date){
  if(viewer){document.body.classList.add('viewer');if(params.has('url')&&params.has('token')){try{connection=validateConnection({schema:'notice-cloud-connection-v1',role:'receiver',url:params.get('url'),token:params.get('token')},'view');persistConnection();window.history.replaceState(null,'','#mode=view'+(params.has('date')?'&date='+params.get('date'):''))}catch{connection=null}}else try{const c=JSON.parse(localStorage.getItem('notice-view-connection-v1'));if(c)connection=validateConnection(c,'view')}catch{}if(!connection){$('viewStatus').textContent='点击「连接」，导入只读连接文件';$('exportEditConnection').hidden=true;$('exportViewConnection').hidden=true;$('connectionDialog').showModal();return}await changeDate(activeDate,false);await refreshDates();return}
  try{const c=JSON.parse(localStorage.getItem(connKey)||'null');if(c)connection=validateConnection(c,'edit');receiverConnection=JSON.parse(localStorage.getItem('notice-receiver-export')||'null')}catch{}let initial;try{initial=await cacheGet('draft|'+activeDate)}catch{}if(!initial&&!connection){await cachePut('draft|'+activeDate,{date:activeDate,draft})}await loadEditorDay(++dateGeneration);await refreshDates();})();
 
-const INITIAL_STUDENTS=[{"name": "覃阳宏", "pinyin": "qin yang hong", "initials": "qyh", "aliases": []}, {"name": "杨辉", "pinyin": "yang hui", "initials": "yh", "aliases": []}, {"name": "杨宇俊", "pinyin": "yang yu jun", "initials": "yyj", "aliases": []}, {"name": "张俊华", "pinyin": "zhang jun hua", "initials": "zjh", "aliases": []}, {"name": "龚倾扬", "pinyin": "gong qing yang", "initials": "gqy", "aliases": []}, {"name": "滚联杰", "pinyin": "gun lian jie", "initials": "glj", "aliases": []}, {"name": "滚留学", "pinyin": "gun liu xue", "initials": "glx", "aliases": []}, {"name": "滚文泽", "pinyin": "gun wen ze", "initials": "gwz", "aliases": []}, {"name": "滚自强", "pinyin": "gun zi qiang", "initials": "gzq", "aliases": []}, {"name": "胡文耀", "pinyin": "hu wen yao", "initials": "hwy", "aliases": []}, {"name": "廖杰", "pinyin": "liao jie", "initials": "lj", "aliases": []}, {"name": "龙贵龍", "pinyin": "long gui long", "initials": "lgl", "aliases": []}, {"name": "陆伯轩", "pinyin": "lu bai xuan", "initials": "lbx", "aliases": []}, {"name": "潘胜华", "pinyin": "pan sheng hua", "initials": "psh", "aliases": []}, {"name": "沈政扬", "pinyin": "shen zheng yang", "initials": "szy", "aliases": []}, {"name": "石锦辉", "pinyin": "shi jin hui", "initials": "sjh", "aliases": []}, {"name": "石全辉", "pinyin": "shi quan hui", "initials": "sqh", "aliases": []}, {"name": "王威", "pinyin": "wang wei", "initials": "ww", "aliases": []}, {"name": "王伟泽", "pinyin": "wang wei ze", "initials": "wwz", "aliases": []}, {"name": "韦勇杰", "pinyin": "wei yong jie", "initials": "wyj", "aliases": []}, {"name": "吴浩轩", "pinyin": "wu hao xuan", "initials": "whx", "aliases": []}, {"name": "吴佳容", "pinyin": "wu jia rong", "initials": "wjr", "aliases": []}, {"name": "吴建秋", "pinyin": "wu jian qiu", "initials": "wjq", "aliases": []}, {"name": "吴金鑫", "pinyin": "wu jin xin", "initials": "wjx", "aliases": []}, {"name": "吴康杰", "pinyin": "wu kang jie", "initials": "wkj", "aliases": []}, {"name": "吴明泽", "pinyin": "wu ming ze", "initials": "wmz", "aliases": []}, {"name": "吴夏楠", "pinyin": "wu xia nan", "initials": "wxn", "aliases": []}, {"name": "杨晨轩", "pinyin": "yang chen xuan", "initials": "ycx", "aliases": []}, {"name": "杨皓轩", "pinyin": "yang hao xuan", "initials": "yhx", "aliases": []}, {"name": "杨家裕", "pinyin": "yang jia yu", "initials": "yjy", "aliases": []}, {"name": "杨诗敏", "pinyin": "yang shi min", "initials": "ysm", "aliases": []}, {"name": "杨玉建", "pinyin": "yang yu jian", "initials": "yyj", "aliases": []}, {"name": "张顺良", "pinyin": "zhang shun liang", "initials": "zsl", "aliases": []}, {"name": "陈贤羽", "pinyin": "chen xian yu", "initials": "cxy", "aliases": []}, {"name": "滚如珍", "pinyin": "gun ru zhen", "initials": "grz", "aliases": []}, {"name": "胡梓涵", "pinyin": "hu zi han", "initials": "hzh", "aliases": []}, {"name": "梁妹", "pinyin": "liang mei", "initials": "lm", "aliases": []}, {"name": "龙涵佳", "pinyin": "long han jia", "initials": "lhj", "aliases": []}, {"name": "龙晴凤", "pinyin": "long qing feng", "initials": "lqf", "aliases": []}, {"name": "陆路霞", "pinyin": "lu lu xia", "initials": "llx", "aliases": []}, {"name": "罗奕婷", "pinyin": "luo yi ting", "initials": "lyt", "aliases": []}, {"name": "蒙桂枝", "pinyin": "meng gui zhi", "initials": "mgz", "aliases": []}, {"name": "莫梓夏", "pinyin": "mo zi xia", "initials": "mzx", "aliases": []}, {"name": "潘镁婷", "pinyin": "pan mei ting", "initials": "pmt", "aliases": []}, {"name": "潘宇彤", "pinyin": "pan yu tong", "initials": "pyt", "aliases": []}, {"name": "石丽英", "pinyin": "shi li ying", "initials": "sly", "aliases": []}, {"name": "王炳乐", "pinyin": "wang bing yue", "initials": "wby", "aliases": []}, {"name": "吴婷慧", "pinyin": "wu ting hui", "initials": "wth", "aliases": []}, {"name": "吴悠", "pinyin": "wu you", "initials": "wy", "aliases": []}, {"name": "吴宇遥", "pinyin": "wu yu yao", "initials": "wyy", "aliases": []}, {"name": "伍春婷", "pinyin": "wu chun ting", "initials": "wct", "aliases": []}, {"name": "许景垚", "pinyin": "xu jing yao", "initials": "xjy", "aliases": []}, {"name": "杨梅", "pinyin": "yang mei", "initials": "ym", "aliases": []}, {"name": "杨美琴", "pinyin": "yang mei qin", "initials": "ymq", "aliases": []}, {"name": "杨诗晴", "pinyin": "yang shi qing", "initials": "ysq", "aliases": []}, {"name": "杨晓娟", "pinyin": "yang xiao juan", "initials": "yxj", "aliases": []}, {"name": "张银春", "pinyin": "zhang yin chun", "initials": "zyc", "aliases": []}, {"name": "杨龙潭", "pinyin": "yang long tan", "initials": "ylt", "aliases": []}];
+const INITIAL_STUDENTS=[];
 (function(){
  'use strict';
  const nameKey='notice-board-student-names-v1',norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\s'’·]/g,'').toLowerCase();
@@ -412,28 +412,31 @@ document.addEventListener('paste',async e=>{
   .nb-check input{width:18px;height:18px;margin:0}
   .nb-msg{font-size:12px;color:#4f6c5e;min-height:18px;margin:4px 0 6px;line-height:1.4}
 
-  #nb-cr-dialog{width:min(620px,calc(100vw - 18px));max-height:92dvh;overflow:hidden;border:1px solid #cbd9d0;border-radius:18px;padding:0;color:#17332d;background:#f7faf8;font:14px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 20px 50px rgba(15,41,32,.22)}
+  #nb-cr-dialog{width:min(620px,calc(100vw - 16px));max-height:92dvh;overflow:hidden;border:1px solid #cbd9d0;border-radius:18px;padding:0;color:#17332d;background:#f7faf8;font:14px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 20px 50px rgba(15,41,32,.22);box-sizing:border-box}
+  #nb-cr-dialog *,#nb-cr-dialog *::before,#nb-cr-dialog *::after{box-sizing:border-box}
+  #nb-cr-dialog button{min-height:0!important;font-family:inherit;line-height:1.25}
   #nb-cr-dialog[open]{display:flex;flex-direction:column}
-  .nb-head{background:#fff;padding:13px 16px 10px;border-bottom:1px solid #e2ebe5;display:flex;flex-direction:column;gap:10px;flex:0 0 auto}
-  .nb-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  .nb-title-wrap{display:flex;align-items:center;gap:8px;min-width:0}
-  .nb-title-wrap h2{margin:0;font-size:17px;font-weight:700;white-space:nowrap}
-  .nb-live-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#eef4f0;color:#466155;white-space:nowrap}
+  .nb-head{background:#fff;padding:13px 15px 10px;border-bottom:1px solid #e2ebe5;display:flex;flex-direction:column;gap:10px;flex:0 0 auto}
+  .nb-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .nb-title-wrap{display:flex;align-items:center;gap:7px;min-width:0;flex:1;flex-wrap:wrap}
+  .nb-title-wrap h2{margin:0;font-size:16.5px;font-weight:700;white-space:nowrap}
+  .nb-live-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#eef4f0;color:#466155;white-space:nowrap}
   .nb-live-pill i{width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block}
   .nb-live-pill.online{background:#dcfce7;color:#166534}.nb-live-pill.online i{background:#16a34a}
   .nb-live-pill.offline{background:#fee2e2;color:#991b1b}.nb-live-pill.offline i{background:#dc2626}
   .nb-head-btns{display:flex;align-items:center;gap:6px;flex-shrink:0}
-  .nb-icon-btn{width:34px;height:34px;min-height:34px;padding:0;border-radius:9px;border:1px solid #d5e0d8;background:#f4f8f5;color:#1b4d3a;font-size:16px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+  .nb-icon-btn{width:34px!important;height:34px!important;padding:0!important;border-radius:10px!important;border:1px solid #d5e0d8;background:#f4f8f5;color:#1b4d3a;font-size:16px!important;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
   .nb-icon-btn:hover:not(:disabled){background:#e5efe8}
   .nb-icon-btn:disabled{opacity:.45;cursor:default}
 
-  .nb-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#eef4f0;padding:4px;border-radius:11px}
-  .nb-tab{border:0;min-height:34px;background:transparent;color:#4f6b5d;padding:7px 10px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-  .nb-tab.active{background:#fff;color:#144d38;box-shadow:0 2px 6px rgba(15,41,32,.08)}
+  .nb-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#eef4f0;padding:4px;border-radius:12px}
+  .nb-tab{border:0!important;height:36px;background:transparent;color:#4f6b5d;padding:0 10px!important;border-radius:9px!important;font-size:13.5px!important;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .nb-tab.active{background:#fff!important;color:#144d38!important;box-shadow:0 2px 6px rgba(15,41,32,.08)}
   .nb-tab .nb-tab-dot{width:7px;height:7px;border-radius:50%;background:#f59e0b;display:none}
   .nb-tab .nb-tab-dot.show{display:inline-block}
 
-  .nb-body{flex:1 1 auto;overflow-y:auto;padding:13px 15px 16px;display:flex;flex-direction:column;gap:11px;-webkit-overflow-scrolling:touch}
+  .nb-body{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:12px 14px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:11px;-webkit-overflow-scrolling:touch}
+  .nb-pane{display:flex;flex-direction:column;gap:11px;min-width:0}
   .nb-pane[hidden]{display:none}
 
   .nb-hero{display:grid;grid-template-columns:156px minmax(0,1fr);gap:13px;align-items:center;background:#fff;border:1.5px solid #d8e5dc;border-radius:15px;padding:12px 13px}
@@ -468,75 +471,83 @@ document.addEventListener('paste',async e=>{
   .nb-chip.danger{background:#fee2e2;color:#b91c1c}
   .nb-chip.lock{background:#7f1d1d;color:#fff}
 
-  .nb-card{background:#fff;border:1px solid #d8e5dc;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-  .nb-win-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:11px;background:#f6faf7;border:1px solid #e3ede6}
-  .nb-win-left{display:flex;align-items:center;gap:8px;min-width:0}
+  .nb-card{background:#fff;border:1px solid #d8e5dc;border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:9px;min-width:0}
+  .nb-win-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:11px;background:#f6faf7;border:1px solid #e3ede6;min-width:0}
+  .nb-win-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
   .nb-win-ico{font-size:20px;line-height:1;flex-shrink:0}
-  .nb-win-name{font-size:14px;font-weight:800;color:#143b2e;display:flex;align-items:center;gap:6px}
-  .nb-layer-tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#e5ece7;color:#526b5e}
+  .nb-win-name{font-size:14px;font-weight:800;color:#143b2e;display:flex;align-items:center;gap:6px;flex:1;flex-wrap:wrap}
+  .nb-layer-tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#e5ece7;color:#526b5e;white-space:nowrap}
   .nb-layer-tag.top{background:#16a34a;color:#fff}
   .nb-layer-tag.back{background:#0284c7;color:#fff}
   .nb-layer-tag.covered{background:#f59e0b;color:#fff}
   .nb-win-btns{display:flex;align-items:center;gap:6px;flex-shrink:0}
-  .nb-btn{border:1px solid #c6d6cb;background:#fff;color:#184a37;min-height:34px;padding:7px 12px;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .14s}
+  .nb-btn{border:1px solid #c6d6cb;background:#fff;color:#184a37;height:36px;padding:0 12px!important;border-radius:10px!important;font-size:13px!important;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .14s;max-width:100%}
   .nb-btn:hover:not(:disabled){background:#edf6ef}
   .nb-btn:disabled{opacity:.42;cursor:default}
-  .nb-btn.primary{background:#1d6b4e;border-color:#1d6b4e;color:#fff}
-  .nb-btn.primary:hover:not(:disabled){background:#16543d}
-  .nb-btn.warn{background:#fef3c7;border-color:#f59e0b;color:#92400e}
-  .nb-btn.danger{background:#fff1f2;border-color:#fda4af;color:#b91c1c}
-  .nb-btn.danger:hover:not(:disabled){background:#fee2e2}
+  .nb-btn.primary{background:#1d6b4e!important;border-color:#1d6b4e!important;color:#fff!important}
+  .nb-btn.primary:hover:not(:disabled){background:#16543d!important}
+  .nb-btn.warn{background:#fef3c7!important;border-color:#f59e0b!important;color:#92400e!important}
+  .nb-btn.danger{background:#fff1f2!important;border-color:#fda4af!important;color:#b91c1c!important}
+  .nb-btn.danger:hover:not(:disabled){background:#fee2e2!important}
 
-  .nb-lock-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:#fff;border:1.5px solid #d8e5dc}
+  .nb-lock-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:13px;background:#fff;border:1.5px solid #d8e5dc;min-width:0}
   .nb-lock-bar.locked{background:#fef2f2;border-color:#f87171}
-  .nb-lock-info{display:flex;align-items:center;gap:9px;min-width:0}
+  .nb-lock-info{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
   .nb-lock-info strong{display:block;font-size:14px;color:#143b2e}
   .nb-lock-bar.locked .nb-lock-info strong{color:#991b1b}
-  .nb-lock-info small{display:block;font-size:11.5px;color:#60776a}
-  .nb-switch{position:relative;width:54px;height:30px;min-height:30px;border-radius:999px;border:0;background:#cbd5e1;cursor:pointer;padding:0;flex-shrink:0;transition:background .18s}
+  .nb-lock-info small{display:block;font-size:11.5px;color:#60776a;line-height:1.35;margin-top:2px}
+  .nb-switch{position:relative;width:52px!important;height:30px!important;min-width:52px!important;border-radius:999px!important;border:0!important;background:#cbd5e1!important;cursor:pointer;padding:0!important;flex-shrink:0;transition:background .18s}
   .nb-switch::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.22);transition:transform .18s}
-  .nb-switch.on{background:#dc2626}
-  .nb-switch.on::after{transform:translateX(24px)}
-  .nb-switch.pending{background:#f59e0b}
+  .nb-switch.on{background:#dc2626!important}
+  .nb-switch.on::after{transform:translateX(22px)}
+  .nb-switch.pending{background:#f59e0b!important}
   .nb-switch:disabled{opacity:.5;cursor:default}
 
-  .nb-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:11px;background:#eef5f0;font-size:12px;color:#3c5a4c;font-weight:600}
+  .nb-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:11px;background:#eef5f0;font-size:12px;color:#3c5a4c;font-weight:600;line-height:1.45}
   .nb-strip.ok{background:#ecfdf5;color:#166534}
   .nb-pending-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:11px;background:#fffbeb;border:1.5px solid #f59e0b;color:#92400e;font-size:12.5px;font-weight:700}
   .nb-pending-bar[hidden]{display:none}
   .nb-status-msg{font-size:12px;color:#3d6253;min-height:16px;padding:0 2px}
   .nb-status-msg.err{color:#b91c1c;font-weight:700}
 
-  .nb-events-box{background:#fff;border:1px solid #d8e5dc;border-radius:13px;padding:10px 12px}
-  .nb-events-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12.5px;font-weight:700;color:#4a6659}
+  .nb-events-box{background:#fff;border:1px solid #d8e5dc;border-radius:13px;padding:10px 12px;min-width:0}
+  .nb-events-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:12.5px;font-weight:700;color:#4a6659}
   .nb-list{list-style:none;padding:0;margin:0;display:grid;gap:7px;max-height:210px;overflow-y:auto}
   .nb-item{border:1px solid #e0eae3;border-left:4px solid #f59e0b;border-radius:9px;padding:8px 10px;background:#fafcfa;font-size:12.5px}
   .nb-item.danger{border-left-color:#dc2626;background:#fef2f2}
   .nb-item.btn-hide{border-left-color:#ea580c;background:#fff7ed}
-  .nb-item-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:#62786c;margin-bottom:3px}
-  .nb-del-btn{padding:1px 7px;min-height:0;border-radius:6px;border:1px solid #e2d4d4;background:#fff;color:#9f1239;font-size:11.5px;cursor:pointer}
+  .nb-item-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:#62786c;margin-bottom:3px;flex-wrap:wrap}
+  .nb-del-btn{height:26px!important;padding:0 9px!important;border-radius:7px!important;border:1px solid #e2d4d4;background:#fff;color:#9f1239;font-size:12px!important;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+  .nb-del-btn:hover:not(:disabled){background:#fff1f2}
 
-  .nb-sec-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px;font-weight:800;color:#184a37}
-  .nb-rule-list{display:grid;gap:8px}
-  .nb-rule{background:#f7faf8;border:1px solid #dce6de;border-radius:11px;padding:9px 10px;display:grid;gap:8px}
-  .nb-rule-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  #nb-cr-dialog input{width:auto;margin:0;padding:5px 7px;min-height:0}
-  #nb-cr-dialog input[type=checkbox]{width:17px!important;height:17px!important;padding:0!important;margin:0!important;flex:0 0 auto;accent-color:#1d6b4e;cursor:pointer}
-  #nb-cr-dialog .nb-rule input[type=text]{flex:1 1 110px;min-width:90px;width:auto!important;margin:0!important;padding:5px 8px!important;border:1px solid #c6d6cb;border-radius:7px;font-size:13px;background:#fff;color:#17332d}
-  #nb-cr-dialog .nb-rule select{width:auto!important;margin:0!important;padding:5px 7px!important;border:1px solid #c6d6cb;border-radius:7px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto}
-  #nb-cr-dialog .nb-rule input[type=time],#nb-cr-dialog .nb-cfg-grid input[type=time]{width:auto!important;min-width:96px;margin:0!important;padding:5px 7px!important;border:1px solid #c6d6cb;border-radius:7px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto}
-  .nb-lock-check{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#991b1b;cursor:pointer;white-space:nowrap;flex-shrink:0}
-  .nb-days{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
-  .nb-day{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;border:1px solid #cbd9ce;background:#fff;color:#4a6659;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
+  .nb-sec-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:800;color:#184a37}
+  .nb-rule-list{display:grid;gap:9px;min-width:0}
+  .nb-rule{background:#f7faf8;border:1px solid #dce6de;border-radius:12px;padding:10px;display:grid;gap:8px;min-width:0}
+  .nb-rule-head{display:flex;align-items:center;gap:6px;min-width:0}
+  .nb-rule-time{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+  .nb-time-pair{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
+  .nb-time-pair span{color:#64748b;font-weight:700}
+  #nb-cr-dialog input{width:auto;margin:0;padding:5px 7px;min-height:0!important}
+  #nb-cr-dialog input[type=checkbox]{width:18px!important;height:18px!important;padding:0!important;margin:0!important;flex:0 0 auto;accent-color:#1d6b4e;cursor:pointer}
+  #nb-cr-dialog .nb-rule input[type=text]{flex:1 1 80px;min-width:0;height:34px;width:auto!important;margin:0!important;padding:0 8px!important;border:1px solid #c6d6cb;border-radius:8px;font-size:13px;background:#fff;color:#17332d}
+  #nb-cr-dialog .nb-rule select{height:34px;width:auto!important;margin:0!important;padding:0 6px!important;border:1px solid #c6d6cb;border-radius:8px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto}
+  #nb-cr-dialog .nb-rule input[type=time],#nb-cr-dialog .nb-cfg-grid input[type=time]{height:32px;width:90px!important;min-width:0!important;margin:0!important;padding:0 6px!important;border:1px solid #c6d6cb;border-radius:8px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto;text-align:center}
+  .nb-lock-check{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#991b1b;cursor:pointer;white-space:nowrap;flex-shrink:0;margin-left:auto}
+  .nb-days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;width:100%}
+  .nb-day{display:inline-flex;align-items:center;justify-content:center;height:29px;border-radius:8px;border:1px solid #cbd9ce;background:#fff;color:#4a6659;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
   .nb-day.on{background:#1d6b4e;border-color:#1d6b4e;color:#fff}
-  .nb-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;font-size:13px;color:#214739}
-  .nb-toggle-row label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap}
-  .nb-cfg-grid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:#486356}
+  .nb-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:13px;color:#214739}
+  .nb-toggle-row label{display:inline-flex;align-items:center;gap:8px;cursor:pointer;line-height:1.35}
+  .nb-cfg-grid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:#214739;padding:4px 0}
   .nb-cfg-grid label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-  .nb-actions-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .nb-maint{background:#fffaf9;border:1px solid #f5c6c2;border-radius:13px;padding:11px 12px;display:grid;gap:8px}
+  .nb-actions-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+  .nb-cfg-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:4px}
+  .nb-cfg-actions .primary{grid-column:1 / -1;height:40px;font-size:14px!important}
+  .nb-maint{background:#fffaf9;border:1px solid #f5c6c2;border-radius:13px;padding:11px 12px;display:grid;gap:9px;min-width:0;width:100%;overflow:hidden}
+  .nb-maint .nb-actions-bar{display:grid;grid-template-columns:1fr;gap:8px;width:100%}
+  .nb-maint .nb-btn{width:100%;height:auto;min-height:38px!important;padding:9px 12px!important;white-space:normal;text-align:center;line-height:1.35}
 
-  .nb-toast-host{position:fixed;top:14px;right:14px;z-index:9999;display:grid;gap:8px;max-width:min(360px,calc(100vw - 28px));pointer-events:none}
+  .nb-toast-host{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;z-index:9999;display:grid;gap:8px;max-width:min(360px,calc(100vw - 28px));pointer-events:none}
   .nb-toast{pointer-events:auto;background:#173b2f;color:#fff;border-radius:12px;padding:11px 13px;box-shadow:0 10px 26px rgba(15,41,32,.28);cursor:pointer;font:13.5px/1.4 system-ui,-apple-system,sans-serif;border-left:4px solid #f59e0b}
   .nb-toast.danger{border-left-color:#ef4444;background:#7f1d1d}
   .nb-toast.ok{border-left-color:#22c55e;background:#14532d}
@@ -544,10 +555,17 @@ document.addEventListener('paste',async e=>{
   .nb-toast small{display:block;opacity:.88;font-size:11.5px;margin-top:2px}
 
   @media(max-width:540px){
-   .nb-hero{grid-template-columns:126px minmax(0,1fr);gap:10px;padding:10px}
+   #nb-cr-dialog{width:calc(100vw - 16px);max-width:420px;max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:20px}
+   .nb-head{padding:12px 13px 9px;gap:8px}
+   .nb-title-wrap h2{font-size:15.5px}
+   .nb-body{padding:11px 12px max(18px,env(safe-area-inset-bottom));gap:10px}
+   .nb-hero{grid-template-columns:112px minmax(0,1fr);gap:10px;padding:10px}
    .nb-hero-title{font-size:14.5px}
-   .nb-win-row{flex-wrap:wrap}
-   .nb-win-btns{width:100%;justify-content:flex-end}
+   .nb-win-row{flex-direction:column;align-items:stretch;gap:8px;padding:10px}
+   .nb-win-name{justify-content:space-between;width:100%}
+   .nb-win-btns{display:grid;grid-template-columns:1.45fr 1fr;gap:8px;width:100%}
+   .nb-win-btns .nb-btn{width:100%;height:38px}
+   #nb-cr-dialog .nb-rule input[type=time],#nb-cr-dialog .nb-cfg-grid input[type=time]{width:84px!important;font-size:12.5px}
   }
  `;
  document.head.append(style);
@@ -659,7 +677,7 @@ document.addEventListener('paste',async e=>{
     <div class="nb-events-box">
      <div class="nb-events-head">
       <span id="nb-events-title">异常与操作记录</span>
-      <button id="nb-cr-clear" type="button" class="nb-btn danger" style="min-height:0;padding:3px 9px;font-size:12px">清空</button>
+      <button id="nb-cr-clear" type="button" class="nb-del-btn">清空</button>
      </div>
      <ul id="nb-cr-list" class="nb-list"></ul>
     </div>
@@ -681,14 +699,14 @@ document.addEventListener('paste',async e=>{
      <div class="nb-sec-title"><span>⚙️ 自动弹出与休眠</span></div>
      <div class="nb-toggle-row"><label><input type="checkbox" id="nb-cfg-popup-notice"> 发新公告时自动全屏弹出</label></div>
      <div class="nb-toggle-row"><label><input type="checkbox" id="nb-cfg-popup-em"> 开紧急通知时自动弹出值日表</label></div>
-     <div class="nb-toggle-row"><label><input type="checkbox" id="nb-cfg-lock-popup"> 自动弹出时同时开启全屏学生锁</label></div>
+     <div class="nb-toggle-row"><label><input type="checkbox" id="nb-cfg-lock-popup"> 定时自动弹出时同时开启全屏学生锁（发新公告不上锁）</label></div>
      <div class="nb-toggle-row"><label><input type="checkbox" id="nb-cfg-fallback"> 今日未发公告时显示云端兜底文字</label></div>
      <div class="nb-toggle-row"><label><input type="checkbox" id="nb-cfg-boot"> 开机自动静默启动</label></div>
      <div class="nb-cfg-grid">
       <label><input type="checkbox" id="nb-cfg-ah"> 夜间休眠</label>
       <label>活跃 <input type="time" id="nb-cfg-ah-start"> ~ <input type="time" id="nb-cfg-ah-end"></label>
      </div>
-     <div class="nb-actions-bar" style="margin-top:4px">
+     <div class="nb-cfg-actions">
       <button id="nb-cfg-save" type="button" class="nb-btn primary">💾 保存并下发到教室</button>
       <button id="nb-cfg-export" type="button" class="nb-btn">📤 导出设置</button>
       <button id="nb-cfg-import" type="button" class="nb-btn">📥 导入设置</button>
@@ -704,7 +722,7 @@ document.addEventListener('paste',async e=>{
      </div>
      <div id="nb-health-pills" class="nb-pills"></div>
      <div class="nb-actions-bar">
-      <button id="nb-maint-unlock" type="button" class="nb-btn warn">🔓 远程解锁维护（10分钟，解锁后可在教室一键删除）</button>
+      <button id="nb-maint-unlock" type="button" class="nb-btn warn">🔓 远程解锁维护（10分钟 · 可一键删除）</button>
       <button id="nb-maint-lock" type="button" class="nb-btn" hidden>🔒 立即复锁</button>
       <button id="nb-maint-quit" type="button" class="nb-btn danger">⏹ 远程退出教室程序</button>
      </div>
@@ -720,7 +738,7 @@ document.addEventListener('paste',async e=>{
  let remoteCfg=null,remoteCfgRev=null,cfgLoaded=false,cfgBusy=false;
  let pendingCmd=null,cmdPollTimers=[];
  let localPublishedRev=null,localPublishedDate=null,publishTimers=[];
- let geClient=null,geKey='',geConnected=false,geSeenIds=new Set(),geBellTimer=null;
+ let geClient=null,geKey='',geConnected=false,geHadOnce=false,geSeenIds=new Set(),geBellTimer=null;
 
  function connectTeacherRealtime(info){
   if(!info||!info.host||!info.subscribeKey||!info.channel||!info.classId)return;
@@ -748,7 +766,7 @@ document.addEventListener('paste',async e=>{
        clearTimeout(geBellTimer);
        geBellTimer=setTimeout(()=>{if(connection)fetchCrStatus(false);},180);
       },
-      onSuccess:()=>{geConnected=true;if(crDialog.open)renderRemoteTab();},
+      onSuccess:()=>{const wasReconn=!geConnected&&geHadOnce;geConnected=true;geHadOnce=true;if(crDialog.open)renderRemoteTab();if(wasReconn&&connection)fetchCrStatus(false);},
       onFailed:()=>{geConnected=false;}
      });
     },
@@ -1091,17 +1109,17 @@ document.addEventListener('paste',async e=>{
   (remoteCfg.schedules||[]).forEach((rule,idx)=>{
    const div=document.createElement('div');div.className='nb-rule';
    div.innerHTML=`
-    <div class="nb-rule-top">
+    <div class="nb-rule-head">
      <input type="checkbox" class="r-en" title="启用">
      <input type="text" class="r-name" placeholder="时段名称">
      <select class="r-target"><option value="notice">📋 公告板</option><option value="duty">🧹 值日表</option></select>
-     <input type="time" class="r-open"><span>~</span><input type="time" class="r-close">
      <button type="button" class="nb-del-btn r-del">删</button>
     </div>
-    <div class="nb-rule-top" style="justify-content:space-between">
-     <div class="nb-days"></div>
-     <label class="nb-lock-check"><input type="checkbox" class="r-lock"> 🔒 自动全屏锁</label>
+    <div class="nb-rule-time">
+     <div class="nb-time-pair"><input type="time" class="r-open"><span>~</span><input type="time" class="r-close"></div>
+     <label class="nb-lock-check"><input type="checkbox" class="r-lock"> 🔒 自动锁</label>
     </div>
+    <div class="nb-days"></div>
    `;
    div.querySelector('.r-en').checked=rule.enabled!==false;
    div.querySelector('.r-name').value=rule.name||'';
@@ -1156,7 +1174,7 @@ document.addEventListener('paste',async e=>{
    schema:'classroom-remote-config-v1',
    syncIntervalMs:prev.syncIntervalMs||15000,
    fastIntervalMs:prev.fastIntervalMs||15000,
-   sleepIntervalMs:prev.sleepIntervalMs||1800000,
+   sleepIntervalMs:prev.sleepIntervalMs||180000,
    dutyPrefetchDays:prev.dutyPrefetchDays||7,
    activeHours:{
     enabled:el('nb-cfg-ah').checked,
@@ -1428,11 +1446,22 @@ document.addEventListener('paste',async e=>{
   }catch{}finally{autoDraftBusy=false;}
  }
 
- // Hook global publish calls so status immediately transitions to syncing and polls for classroom delivery receipt.
+ // Hook global request calls for weak-WiFi safe read retry + immediate publish delivery polling.
  if(typeof window.request==='function'&&!window.request.__nbCrWrapped){
   const origRequest=window.request;
+  const SAFE_RETRY=new Set(['read','draft','dates','fallback-read','classroom-status-read','classroom-config-read']);
   const wrapped=async function(action,options={}){
-   const res=await origRequest.apply(this,arguments);
+   let res;
+   try{
+    res=await origRequest.apply(this,arguments);
+   }catch(err){
+    if(SAFE_RETRY.has(action)&&err&&!err.status){
+     await new Promise(r=>setTimeout(r,900));
+     res=await origRequest.apply(this,arguments);
+    }else{
+     throw err;
+    }
+   }
    if(action==='publish'&&res&&res.revision){
     const pubDate=options.date||(typeof activeDate!=='undefined'?activeDate:'');
     if(pubDate&&typeof draft!=='undefined')saveSyncedDraftMeta(pubDate,res.revision,JSON.stringify(draft));

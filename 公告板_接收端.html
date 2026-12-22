@@ -29,7 +29,7 @@ function download(name,data,type){const u=URL.createObjectURL(new Blob([data],{t
 function validDraft(d){return d&&/^#[0-9a-f]{6}$/i.test(d.bg)&&Array.isArray(d.items)&&d.items.length<=100&&d.items.every(i=>['text','image'].includes(i.type)&&['x','y','w'].every(k=>Number.isFinite(i[k]))&&i.w>0&&(i.type==='text'?typeof i.text==='string'&&Number.isFinite(i.size)&&i.size>=12&&i.size<=240&&/^#[0-9a-f]{6}$/i.test(i.color):/^data:image\/(png|jpeg|webp);base64,/.test(i.src)&&Number.isFinite(i.h)&&i.h>0))}
 $('draftFile').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>12000000)throw Error('草稿文件过大');const d=JSON.parse(await f.text());if(!['notice-draft-v1','homework-draft-v1'].includes(d.schema)||!validDraft(d.draft))throw Error('草稿格式不正确');checkpoint();draft=d.draft;selected=null;await loadImages();controls();save()}catch(e){say(e.message)}e.target.value=''};
 
-const DEFAULT_SERVER="https://env-00jy6y6pyw22.dev-hz.cloudbasefunction.cn/notice-sync";
+const DEFAULT_SERVER="https://your-unicloud-url/notice-sync";
 function chinaToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())}
 function dateOK(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s}
 let activeDate=dateOK(params.get('date'))?params.get('date'):chinaToday(),dateGeneration=0,viewBusy=false,followToday=!params.has('date'),serverBase=DEFAULT_SERVER,dbPromise;
