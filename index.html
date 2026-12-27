@@ -209,7 +209,7 @@ let activeDate=dateOK(params.get('date'))?params.get('date'):chinaToday(),dateGe
 const revisions=new Map();function historyReplace(p){window.history.replaceState(null,'','#'+p.toString())}
 function db(){return dbPromise||(dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open('notice-board-calendar-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)}))}
 function scope(){return connection?.url||'local'}
-async function cachePut(id,value){const prefix=scope()+'|',database=await db();return new Promise((resolve,reject)=>{const t=database.transaction('records','readwrite');t.objectStore('records').put(value,prefix+id);t.oncomplete=resolve;t.onerror=()=>reject(t.error)})}
+async function cachePut(id,value){if(id.startsWith('draft|'))value={...value,baseRevision:revisions.get(id.slice(6))||null};const prefix=scope()+'|',database=await db();return new Promise((resolve,reject)=>{const t=database.transaction('records','readwrite');t.objectStore('records').put(value,prefix+id);t.oncomplete=resolve;t.onerror=()=>reject(t.error)})}
 async function cacheGet(id){const prefix=scope()+'|',database=await db();return new Promise((resolve,reject)=>{const r=database.transaction('records').objectStore('records').get(prefix+id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function cachedDates(){const prefix=scope()+'|',database=await db();return new Promise((resolve,reject)=>{const r=database.transaction('records').objectStore('records').getAllKeys();r.onsuccess=()=>resolve([...new Set(r.result.filter(k=>k.startsWith(prefix)&&/\d{4}-\d{2}-\d{2}$/.test(k)).map(k=>k.slice(-10)))]);r.onerror=()=>reject(r.error)})}
 function blank(date){return {bg:'#fffdf5',items:[{id:crypto.randomUUID(),type:'text',text:date+' 公告',x:100,y:70,w:1700,size:80,color:'#173d30',bold:true}]}}
@@ -231,7 +231,7 @@ $('exportEditConnection').onclick=()=>{if(!connection){say('请先导入编辑�
 
 $('connectionFile').onchange=async e=>{const button=$('closeConnection');try{const f=e.target.files[0];if(!f)return;if(f.size>10000)throw Error('连接文件过大');const raw=JSON.parse(await f.text());if(!viewer&&raw.role==='receiver'){validateConnection(raw,'view');receiverConnection=raw;localStorage.setItem('notice-receiver-export',JSON.stringify(raw));$('connectMessage').textContent='只读连接已保存，可下载或本机预览；编辑连接保持不变。';return}const c=validateConnection(raw,viewer?'view':'edit');button.disabled=true;const previous=connection;connection=c;try{const result=await request('test');if(result.access!==c.role)throw Error('连接角色不匹配')}catch(err){connection=previous;throw err}serverBase=c.url;persistConnection();revision=null;revisions.clear();$('connectionDialog').close();await changeDate(activeDate,false,false);await refreshDates()}catch(e){$('connectMessage').textContent=e.message}finally{button.disabled=false;e.target.value=''}};
 async function refreshDates(){let local=[];try{local=await cachedDates();const index=await cacheGet('index');if(index?.dates)cloudDates=index.dates}catch{}renderDates(local)}
-async function loadEditorDay(generation){const date=activeDate;let saved;try{saved=await cacheGet('draft|'+date)}catch{}if(generation!==dateGeneration)return;if(saved&&validDraft(saved.draft)){draft=saved.draft;dirty=true;say(date+' · 已读取本机草稿')}else{draft=blank(date);dirty=false;say(date+' · 尚无本机草稿')}selected=null;history=[];images.clear();await loadImages();if(generation!==dateGeneration)return;controls();$('saved').textContent=date+' 草稿';if(!connection)return;try{const d=await request('draft',{date});if(generation!==dateGeneration)return;revisions.set(date,d.revision);if(!saved&&d.found&&validDraft(d.draft)){const signature=JSON.stringify(draft);const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);if(generation!==dateGeneration||JSON.stringify(draft)!==signature)return;draft=next;images=prepared;controls();await cachePut('draft|'+date,{date,draft:structuredClone(draft)});say(date+' · 已恢复该日云端公告，可继续编辑'+detail)}else if(!d.found)say(date+' · 此日尚未发布，发布后单独归档');else say(date+' · 草稿可编辑；点击「预览已发布」查看当日发布记录')}catch(e){if(generation===dateGeneration)say(date+' · 使用本机草稿；'+e.message)}}
+async function loadEditorDay(generation){const date=activeDate;let saved;try{saved=await cacheGet('draft|'+date)}catch{}if(generation!==dateGeneration)return;revisions.delete(date);if(saved&&validDraft(saved.draft)){if(saved.baseRevision)revisions.set(date,saved.baseRevision);draft=saved.draft;dirty=true;say(date+' · 已读取本机草稿')}else{draft=blank(date);dirty=false;say(date+' · 尚无本机草稿')}selected=null;history=[];images.clear();await loadImages();if(generation!==dateGeneration)return;controls();$('saved').textContent=date+' 草稿';if(!connection)return;try{const before=JSON.stringify(draft),origin=connection;const d=await request('draft',{date});if(generation!==dateGeneration||origin!==connection||pending||JSON.stringify(draft)!==before)return;if(!saved&&d.found&&validDraft(d.draft)){const signature=JSON.stringify(draft);const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);if(generation!==dateGeneration||JSON.stringify(draft)!==signature)return;revisions.set(date,d.revision);draft=next;images=prepared;controls();await cachePut('draft|'+date,{date,draft:structuredClone(draft)});say(date+' · 已恢复该日云端公告，可继续编辑'+detail)}else if(!d.found)say(date+' · 此日尚未发布，发布后单独归档');else if(revisions.get(date)!==d.revision)say(date+' · 本机草稿与云端版本不同，请先备份并读取云端草稿');else say(date+' · 草稿可编辑；点击「预览已发布」查看当日发布记录')}catch(e){if(generation===dateGeneration)say(date+' · 使用本机草稿；'+e.message)}}
 async function changeDate(date,manual=true,saveCurrent=true){if(!dateOK(date)||pending||loadingDay)return;finishEditor();loadingDay=true;syncBusy();try{if(!viewer&&saveCurrent){try{await cachePut('draft|'+activeDate,{date:activeDate,draft:structuredClone(draft)})}catch{}}activeDate=date;dateGeneration++;const generation=dateGeneration;followToday=manual?false:followToday;if(viewer){const hashParams=new URLSearchParams(location.hash.slice(1));if(followToday)hashParams.delete('date');else hashParams.set('date',date);historyReplace(hashParams)}$('workDate').value=date;$('dateInfo').textContent=date===chinaToday()?'今天':date+' · 历史日期';revision=null;if(viewer){$('screen').removeAttribute('src');$('viewStatus').textContent=date+' · 正在查找';try{const c=await cacheGet('published|'+date);if(generation!==dateGeneration)return;if(c?.image){$('screen').src=c.image;revision=c.revision;$('viewStatus').textContent=date+' · 本机缓存'}}catch{}if(generation===dateGeneration)await pollOnce()}else await loadEditorDay(generation)}finally{loadingDay=false;syncBusy();updateDateLabel()}}
 $('workDate').onchange=()=>changeDate($('workDate').value);$('recordDates').onchange=()=>{const date=$('recordDates').value;if(date)changeDate(date)};function shiftDay(n){const d=new Date(activeDate+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);changeDate(d.toISOString().slice(0,10))}$('prevDay').onclick=()=>shiftDay(-1);$('nextDay').onclick=()=>shiftDay(1);$('today').onclick=()=>{followToday=true;changeDate(chinaToday(),false)};
 $('publish').onclick=async()=>{if(pending||loadingDay)return;finishEditor();if(updateOverflow())return say('画面内容有溢出，请先调整');if(draft.items.some(i=>i.type==='text'&&i.text.includes('【姓名】')))return say('请先选择姓名或修改占位文字');if(!connection){$('connect').click();return;}pending=true;$('publish').disabled=true;syncBusy();$('workDate').disabled=true;const publishControls=[...document.querySelectorAll('#editorSheet input,#editorSheet select,#editorSheet textarea,#editorSheet button,#dock button,#menuDialog button,#dateBar input,#dateBar select,#dateBar button')].filter(el=>!el.disabled);publishControls.forEach(el=>el.disabled=true);const date=activeDate;say('正在发布 '+date+' 的公告…');try{await document.fonts.ready;await loadImages();draw(false);const image=canvas.toDataURL('image/png');draw();if(!connection)throw Error('请先导入公告板编辑端连接文件');const d=await request('publish',{date,image,draft,expected:revisions.get(date)||null});revisions.set(date,d.revision);dirty=false;published=image;try{await cachePut('published|'+date,{date,image,revision:d.revision,updated:d.updated});await cachePut('draft|'+date,{date,draft:structuredClone(draft)})}catch{}say(date+' 发布成功 · 已按日期归档 · 接收端点击「刷新」后接收');await refreshDates()}catch(e){say('未发布：'+e.message)}finally{pending=false;$('publish').disabled=false;publishControls.forEach(el=>el.disabled=false);$('workDate').disabled=false;controls();syncBusy()}};
@@ -613,6 +613,10 @@ for(const dialog of document.querySelectorAll('dialog')){
   #nb-cr-dialog{width:min(620px,calc(100vw - 16px));max-height:92dvh;overflow:hidden;border:1px solid #cbd9d0;border-radius:18px;padding:0;color:#17332d;background:#f7faf8;font:14px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 20px 50px rgba(15,41,32,.22);box-sizing:border-box}
   #nb-cr-dialog *,#nb-cr-dialog *::before,#nb-cr-dialog *::after{box-sizing:border-box}
   #nb-cr-dialog button{min-height:0!important;font-family:inherit;line-height:1.25}
+  html:has(#nb-cr-dialog[open]){overflow:hidden}
+  #nb-cr-dialog .nb-body{overscroll-behavior:contain;min-height:0}
+  #nb-cr-dialog .nb-time-pair{min-width:0;max-width:100%;flex-shrink:1}
+  #nb-cr-dialog input[type=time]{min-width:0!important;max-width:100%;box-sizing:border-box}
   #nb-cr-dialog[open]{display:flex;flex-direction:column}
   .nb-head{background:#fff;padding:13px 15px 10px;border-bottom:1px solid #e2ebe5;display:flex;flex-direction:column;gap:10px;flex:0 0 auto}
   .nb-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
@@ -903,6 +907,7 @@ for(const dialog of document.querySelectorAll('dialog')){
      <div class="nb-cfg-grid">
       <label><input type="checkbox" id="nb-cfg-ah"> 夜间休眠</label>
       <label>活跃 <input type="time" id="nb-cfg-ah-start"> ~ <input type="time" id="nb-cfg-ah-end"></label>
+      <label>预发布提前缓存 <select id="nb-cfg-notice-prefetch" style="height:32px;padding:0 6px;border:1px solid #c6d6cb;border-radius:8px;background:#fff"><option value="1">1天</option><option value="2">2天</option><option value="3">3天（推荐）</option><option value="5">5天</option><option value="7">7天</option></select></label>
      </div>
      <div class="nb-cfg-actions">
       <button id="nb-cfg-save" type="button" class="nb-btn primary">💾 保存并下发到教室</button>
@@ -938,12 +943,28 @@ for(const dialog of document.querySelectorAll('dialog')){
  let localPublishedRev=null,localPublishedDate=null,publishTimers=[];
  let geClient=null,geKey='',geConnected=false,geHadOnce=false,geSeenIds=new Set(),geBellTimer=null;
 
+ let geEpoch=0,geTimer,geDelay=2000;
  function connectTeacherRealtime(info){
   if(!info||!info.host||!info.subscribeKey||!info.channel||!info.classId)return;
   if(/^BC-/i.test(info.subscribeKey))return;
   if(typeof window.GoEasy==='undefined'||typeof window.GoEasy.getInstance!=='function')return;
   const k=info.host+'|'+info.subscribeKey+'|'+info.channel+'|'+info.classId;
   if(k===geKey&&geClient)return;
+  const epoch=++geEpoch;
+  let sub=0,subscribing=false;
+  clearTimeout(geTimer);
+  const retry=()=>{
+   if(epoch!==geEpoch)return;
+   geConnected=false;
+   clearTimeout(geTimer);
+   geTimer=setTimeout(()=>{
+    if(epoch!==geEpoch)return;
+    geKey='';
+    if(connection&&latestStatus?.realtime)connectTeacherRealtime(latestStatus.realtime);
+   },geDelay);
+   geDelay=Math.min(30000,geDelay*2);
+  };
+  geTimer=setTimeout(retry,15000);
   if(geClient){try{geClient.disconnect({onSuccess:()=>{},onFailed:()=>{}});}catch{}geClient=null;}
   geKey=k;geConnected=false;
   const cid='t_notice_'+Math.random().toString(36).slice(2,10);
@@ -952,10 +973,14 @@ for(const dialog of document.querySelectorAll('dialog')){
    geClient.connect({
     id:cid,
     onSuccess:()=>{
-     geClient.pubsub.subscribe({
+     if(epoch!==geEpoch||subscribing||geConnected)return;
+     subscribing=true;
+     const attempt=++sub,valid=()=>epoch===geEpoch&&attempt===sub;
+     clearTimeout(geTimer);geTimer=setTimeout(retry,15000);
+     try{geClient.pubsub.subscribe({
       channel:info.channel,
       onMessage:(m)=>{
-       if(!m||m.channel!==info.channel)return;
+       if(!valid()||!m||m.channel!==info.channel)return;
        let p;try{p=typeof m.content==='string'?JSON.parse(m.content):m.content;}catch{return;}
        if(!p||p.classId!==info.classId||!p.id||geSeenIds.has(p.id))return;
        if(!Number.isFinite(Number(p.ts))||Math.abs(Date.now()-Number(p.ts))>300_000)return;
@@ -964,14 +989,14 @@ for(const dialog of document.querySelectorAll('dialog')){
        clearTimeout(geBellTimer);
        geBellTimer=setTimeout(()=>{if(connection)fetchCrStatus(false);},180);
       },
-      onSuccess:()=>{const wasReconn=!geConnected&&geHadOnce;geConnected=true;geHadOnce=true;if(crDialog.open)renderRemoteTab();if(wasReconn&&connection)fetchCrStatus(false);},
-      onFailed:()=>{geConnected=false;}
-     });
+      onSuccess:()=>{if(!valid()||!subscribing)return;subscribing=false;clearTimeout(geTimer);geDelay=2000;const wasReconn=!geConnected&&geHadOnce;geConnected=true;geHadOnce=true;if(crDialog.open)renderRemoteTab();if(wasReconn&&connection)fetchCrStatus(false);},
+      onFailed:()=>{if(valid())retry();}
+     });}catch{retry();}
     },
-    onFailed:()=>{geConnected=false;},
-    onProgress:(att)=>{if(att===1){geConnected=false;if(crDialog.open)renderRemoteTab();}}
+    onFailed:retry,
+    onProgress:()=>{if(epoch===geEpoch){sub++;subscribing=false;geConnected=false;clearTimeout(geTimer);geTimer=setTimeout(retry,15000);if(crDialog.open)renderRemoteTab();}}
    });
-  }catch{geConnected=false;}
+  }catch{retry();}
  }
 
  function fmtTimeSec(iso){
@@ -994,6 +1019,9 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(t==='window-close-attempt')return '🔴 试图关闭窗口';
   if(t==='window-hidden-button')return '🟠 科任点击隐藏大屏';
   if(t==='window-hidden-manual')return '🟠 手动隐藏/最小化';
+  if(t==='notice-slot-missed')return '⚠️ 预发布错过窗口';
+  if(t==='notice-slot-deferred')return '🕒 预发布自动顺延';
+  if(t==='notice-plan-paused')return '📌 临时公告停用今日Plan';
   return '🟡 断网恢复';
  }
  function getIdSet(key){try{const a=JSON.parse(localStorage.getItem(key)||'[]');return new Set(Array.isArray(a)?a:[]);}catch{return new Set();}}
@@ -1097,10 +1125,14 @@ for(const dialog of document.querySelectorAll('dialog')){
    localPublishedRev=null;localPublishedDate=null;
   }
   const targetNoticeRev=(localPublishedRev&&localPublishedDate===targetDate)?localPublishedRev:(status?.latest?.noticeRevision||localTodayRev||null);
-  const noticeSynced=!targetNoticeRev || (status.displayedNoticeDate===targetDate&&status.displayedNoticeRevision===targetNoticeRev);
+  const noticeShown=!targetNoticeRev || (status.displayedNoticeDate===targetDate&&status.displayedNoticeRevision===targetNoticeRev);
   const latest=status?.latest||null;
-  const dutySynced=!(latest?.dutyRevision) || (status.displayedDutyDate===latest.date&&status.displayedDutyRevision===latest.dutyRevision);
-  const emSynced=!(latest?.emergencyEnabled) || (status.displayedEmergencyEnabled===true&&status.displayedEmergencyRevision===latest.emergencyRevision);
+  const dutyShown=!(latest?.dutyRevision) || (status.displayedDutyDate===latest.date&&status.displayedDutyRevision===latest.dutyRevision);
+  const emShown=!(latest?.emergencyEnabled) || (status.displayedEmergencyEnabled===true&&status.displayedEmergencyRevision===latest.emergencyRevision);
+  const dutySynced=dutyShown||(status.cachedDate===latest.date&&status.cachedDutyRevision===latest.dutyRevision);
+  const noticeSynced=noticeShown||(status.cachedDate===targetDate&&status.cachedNoticeRevision===targetNoticeRev);
+  const emSynced=emShown||!!(latest?.emergencyRevision&&status.cachedEmergencyRevision===latest.emergencyRevision);
+  const shown=[latest?.dutyRevision&&dutyShown?'值日':'',targetNoticeRev&&noticeShown?'公告':'',latest?.emergencyEnabled&&emShown?'紧急通知':''].filter(Boolean).join('、');
   const cfgSynced=!(latest?.configRevision) || status.appliedConfigRevision===latest.configRevision;
 
   let color='is-blue',label='待命中';
@@ -1113,7 +1145,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   else if(unread.length){color='is-amber';label='有提示';}
   else {color='is-blue';label='待命中';}
 
-  return {color,label,isOffline,offlineMins,activeWins,topWindow,backWindow,fg,locked,maintUnlocked,maintRemainMins,noticeSynced,dutySynced,emSynced,cfgSynced,unreadCount:unread.length,events};
+  return {color,label,shown,isOffline,offlineMins,activeWins,topWindow,backWindow,fg,locked,maintUnlocked,maintRemainMins,noticeSynced,dutySynced,emSynced,cfgSynced,unreadCount:unread.length,events};
  }
 
  function updateCrButton(){
@@ -1191,7 +1223,8 @@ for(const dialog of document.querySelectorAll('dialog')){
    heroSub.textContent='随时可点下方按钮一键全屏呼出';
   }
 
-  addChip(pills,(st.noticeSynced&&st.dutySynced&&st.emSynced)?'✓ 内容已最新':'⏳ 内容同步中',(st.noticeSynced&&st.dutySynced&&st.emSynced)?'ok':'warn');
+  if(st.shown&&!st.isOffline)addChip(pills,st.shown+'已展示','ok');
+  addChip(pills,(st.noticeSynced&&st.dutySynced&&st.emSynced)?'✓ 内容已下载':'⏳ 内容同步中',(st.noticeSynced&&st.dutySynced&&st.emSynced)?'ok':'warn');
   addChip(pills,st.locked?'🔒 全屏锁中':'🔓 可点隐藏',st.locked?'lock':'');
   if(latestStatus.realtimeConnected&&geConnected){
    addChip(pills,'⚡ 实时直连','ok');
@@ -1284,7 +1317,12 @@ for(const dialog of document.querySelectorAll('dialog')){
  }
 
  // --- Tab 2: Remote Config & Maintenance ---
- function renderConfigTab(){
+ let cfgDirty=false,editSeq=0;
+ function markEdit(){cfgDirty=true;editSeq++;}
+ const cfgPane=el('nb-pane-config');
+ cfgPane.addEventListener('input',markEdit);
+ cfgPane.addEventListener('change',markEdit);
+ function renderConfigTab(rebuild=false){
   const syncChip=el('nb-cfg-sync-chip');
   if(latestStatus){
    const st=evaluateCrState(latestStatus);
@@ -1302,7 +1340,7 @@ for(const dialog of document.querySelectorAll('dialog')){
     addChip(hp,'上次自动：'+fmtHHMM(auto.lastAutoAction.at)+' '+(auto.lastAutoAction.action==='open'?'开':'关')+(auto.lastAutoAction.target==='notice'?'公告':'值日'),'');
    }
   }
-  if(!remoteCfg)return;
+  if(!rebuild||!remoteCfg)return;
   const wrap=el('nb-rule-list');wrap.replaceChildren();
   (remoteCfg.schedules||[]).forEach((rule,idx)=>{
    const div=document.createElement('div');div.className='nb-rule';
@@ -1332,13 +1370,13 @@ for(const dialog of document.querySelectorAll('dialog')){
     const b=document.createElement('span');
     b.className='nb-day'+(activeDays.has(v)?' on':'');
     b.dataset.day=String(v);b.textContent=WEEK_LABELS[v];
-    b.onclick=()=>b.classList.toggle('on');
+    b.onclick=()=>{b.classList.toggle('on');markEdit();};
     daysBox.append(b);
    }
    div.querySelector('.r-del').onclick=()=>{
-    remoteCfg.schedules=collectRulesFromDom();
+    remoteCfg=collectConfigFromDom();markEdit();
     remoteCfg.schedules.splice(idx,1);
-    renderConfigTab();
+    renderConfigTab(true);
    };
    wrap.append(div);
   });
@@ -1351,6 +1389,8 @@ for(const dialog of document.querySelectorAll('dialog')){
   el('nb-cfg-ah').checked=ah.enabled!==false;
   el('nb-cfg-ah-start').value=ah.startTime||'07:00';
   el('nb-cfg-ah-end').value=ah.endTime||'21:30';
+  const np=el('nb-cfg-notice-prefetch');
+  if(np)np.value=String(remoteCfg.noticePrefetchDays||3);
  }
 
  function collectRulesFromDom(){
@@ -1374,6 +1414,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    fastIntervalMs:prev.fastIntervalMs||15000,
    sleepIntervalMs:prev.sleepIntervalMs||180000,
    dutyPrefetchDays:prev.dutyPrefetchDays||7,
+   noticePrefetchDays:Number(el('nb-cfg-notice-prefetch')?.value)||prev.noticePrefetchDays||3,
    activeHours:{
     enabled:el('nb-cfg-ah').checked,
     days:prev.activeHours?.days||[1,2,3,4,5],
@@ -1392,13 +1433,17 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  async function loadRemoteConfig(force=false){
   if(!connection||cfgBusy||(cfgLoaded&&!force))return;
+  if(cfgDirty&&!confirm('重新读取将丢弃未保存的设置，是否继续？'))return;
+  const start=editSeq;
   cfgBusy=true;el('nb-cfg-msg').textContent='读取云端教室配置中…';
   try{
    const res=await request('classroom-config-read');
+   if(start!==editSeq){el('nb-cfg-msg').textContent='保留了读取期间的修改，请稍后刷新';return;}
+   cfgDirty=false;
    remoteCfg=res.config;remoteCfgRev=res.revision||null;cfgLoaded=true;
    el('nb-cfg-msg').className='nb-status-msg';
    el('nb-cfg-msg').textContent=res.updatedAt?('上次下发：'+fmtTimeSec(res.updatedAt)):'当前为默认定时方案，修改后点「保存并下发到教室」生效';
-   renderConfigTab();
+   renderConfigTab(true);
   }catch(err){
    el('nb-cfg-msg').className='nb-status-msg err';
    el('nb-cfg-msg').textContent='读取配置失败：'+err.message;
@@ -1407,14 +1452,17 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  async function saveRemoteConfig(){
   if(!connection||cfgBusy)return;
-  const next=collectConfigFromDom();
+  if(!cfgLoaded)return;
+  const start=editSeq,next=collectConfigFromDom();
   const bad=next.schedules.find(r=>!r.openTime||!r.closeTime||r.openTime>=r.closeTime);
   if(bad){el('nb-cfg-msg').className='nb-status-msg err';el('nb-cfg-msg').textContent='「'+bad.name+'」关闭时间必须晚于打开时间';return;}
   cfgBusy=true;el('nb-cfg-save').disabled=true;
   el('nb-cfg-msg').className='nb-status-msg';el('nb-cfg-msg').textContent='正在保存并下发到教室…';
   try{
    const res=await request('classroom-config-save',{expectedRevision:remoteCfgRev,config:next});
-   remoteCfg=res.config;remoteCfgRev=res.revision||null;
+   remoteCfgRev=res.revision||null;
+   if(start!==editSeq){el('nb-cfg-msg').textContent='上一版已下发，新修改尚未保存';return;}
+   remoteCfg=res.config;cfgDirty=false;renderConfigTab(true);
    el('nb-cfg-msg').textContent='✅ 已下发，教室端将在 15 秒内自动应用最新定时设置';
    showBannerToast('✅ 教室设置已下发','教室端 15 秒内自动同步生效','ok',4500);
    setTimeout(()=>fetchCrStatus(false),4000);
@@ -1422,7 +1470,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   }catch(err){
    el('nb-cfg-msg').className='nb-status-msg err';
    el('nb-cfg-msg').textContent='下发失败：'+err.message;
-   if(err.status===409)loadRemoteConfig(true);
+   if(err.status===409)el('nb-cfg-msg').textContent+='。输入已保留，请先导出再刷新';
   }finally{cfgBusy=false;el('nb-cfg-save').disabled=false;renderConfigTab();}
  }
 
@@ -1444,8 +1492,9 @@ for(const dialog of document.querySelectorAll('dialog')){
   try{
    const raw=JSON.parse(await file.text());
    if(!raw||typeof raw!=='object'||!Array.isArray(raw.schedules))throw Error('文件不是有效的教室定时配置文件');
-   remoteCfg=raw;cfgLoaded=true;
-   renderConfigTab();
+   if(cfgBusy||!cfgLoaded)throw Error('请先读取云端设置');
+   remoteCfg=raw;markEdit();
+   renderConfigTab(true);
    el('nb-cfg-msg').className='nb-status-msg';
    el('nb-cfg-msg').textContent='✅ 已导入设置，请点击「保存并下发到教室」使其立即生效';
   }catch(err){
@@ -1458,8 +1507,9 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  function checkPendingCmdConfirmed(status){
   if(!pendingCmd||!status)return;
-  const seenMs=status.lastSeenAt?Date.parse(status.lastSeenAt):0;
-  if(!Number.isFinite(seenMs)||seenMs<pendingCmd.sentAtMs-1500)return;
+  if(['open','close','lock','unlock'].includes(pendingCmd.action)){
+   if(!pendingCmd.desiredSeq||Number(status.ackedDesiredSeq)!==pendingCmd.desiredSeq)return;
+  }else if(!pendingCmd.id||status.lastCommandId!==pendingCmd.id)return;
   const activeWins=Array.isArray(status.activeWindows)?status.activeWindows:[];
   const {target,action}=pendingCmd;
   let ok=false;
@@ -1471,11 +1521,11 @@ for(const dialog of document.querySelectorAll('dialog')){
   else if(action==='lock-maintenance')ok=!status.maintenanceUnlockedUntil;
   else if(action==='quit')ok=true;
   if(ok){
-   const label=pendingCmd.label;
+   const label=action==='quit'?'教室已接收退出指令':pendingCmd.label+'已生效';
    pendingCmd=null;clearCmdTimers();
    el('nb-cr-msg').className='nb-status-msg';
-   el('nb-cr-msg').textContent='✅ '+label+'已生效（'+fmtHHMM(status.lastSeenAt)+'）';
-   showBannerToast('✅ '+label+'已生效','教室端已回执确认','ok',4000);
+   el('nb-cr-msg').textContent='✅ '+label+'（'+fmtHHMM(status.lastSeenAt)+'）';
+   showBannerToast('✅ '+label,'教室端已回执确认','ok',4000);
   }
  }
 
@@ -1492,6 +1542,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    const cmdMs=res?.command?.createdAt?Date.parse(res.command.createdAt):Date.now();
    if(pendingCmd){
     pendingCmd.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
+    pendingCmd.id=res?.command?.id;
     pendingCmd.desiredSeq=Number(res?.desiredState?.seq)||0;
    }
    el('nb-cr-msg').textContent='⏳ 已下发「'+label+'」，等待教室回执（约 1~5 秒）…';
@@ -1531,6 +1582,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    checkPendingCmdConfirmed(latestStatus);
    updateCrButton();
    if(crDialog.open){renderRemoteTab();renderConfigTab();}
+   try{window.dispatchEvent(new CustomEvent('nb-classroom-status',{detail:{status:latestStatus}}));}catch{}
    if(manual&&!pendingCmd){
     el('nb-cr-msg').className='nb-status-msg';
     el('nb-cr-msg').textContent='实况已更新（'+fmtTimeSec(latestStatus.lastSeenAt)+'）';
@@ -1579,29 +1631,29 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(tab==='config'){loadRemoteConfig(false);renderConfigTab();}
  }
 
+ function fitKeyboard(){
+  if(!crDialog.open||!window.visualViewport)return;
+  crDialog.style.maxHeight='min(92dvh,'+Math.max(120,window.visualViewport.height-24)+'px)';
+  if(crDialog.contains(document.activeElement))document.activeElement.scrollIntoView({block:'nearest'});
+ }
+ window.visualViewport?.addEventListener('resize',fitKeyboard);
  function openCrModal(){
-  crDialog.showModal();
+  crDialog.showModal();fitKeyboard();
   renderRemoteTab();
   renderConfigTab();
   fetchCrStatus(true);
  }
 
  // --- Safe Auto-Sync Cloud Draft (never overwrites unsaved local edits) ---
- const SYNCED_DRAFT_KEY='notice-synced-draft-meta-v1';
- function readSyncedDraftMeta(){try{const m=JSON.parse(localStorage.getItem(SYNCED_DRAFT_KEY)||'{}');return m&&typeof m==='object'?m:{};}catch{return {};}}
+ const draftMetaKey=()=>'notice-synced-draft-meta-v2|'+scope();
+ function readSyncedDraftMeta(){try{const m=JSON.parse(localStorage.getItem(draftMetaKey())||'{}');return m&&typeof m==='object'?m:{};}catch{return {};}}
  function saveSyncedDraftMeta(date,rev,sig){
   if(!date||!rev)return;
   try{
    const m=readSyncedDraftMeta();m[date]={revision:rev,signature:sig};
    const keys=Object.keys(m).sort().slice(-14);
-   localStorage.setItem(SYNCED_DRAFT_KEY,JSON.stringify(Object.fromEntries(keys.map(k=>[k,m[k]]))));
+   localStorage.setItem(draftMetaKey(),JSON.stringify(Object.fromEntries(keys.map(k=>[k,m[k]]))));
   }catch{}
- }
- function isDefaultBlankDraft(d){
-  if(!d||!Array.isArray(d.items))return true;
-  if(d.items.length===0)return true;
-  if(d.items.length===1&&d.items[0].id==='title'&&d.items[0].text==='公告板')return true;
-  return false;
  }
  let lastAutoDraftAt=0,lastAutoDraftDate='',autoDraftBusy=false;
  async function autoSyncNoticeDraft(force=false){
@@ -1614,22 +1666,22 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(!force&&lastAutoDraftDate===date&&now-lastAutoDraftAt<15_000)return;
   lastAutoDraftAt=now;lastAutoDraftDate=date;
   autoDraftBusy=true;
-  const curSig=JSON.stringify(draft);
+  const curSig=JSON.stringify(draft),origin=connection,base=revisions.get(date);
   const meta=readSyncedDraftMeta()[date]||null;
   const knownRev=(typeof revisions!=='undefined'?revisions.get(date):null)||meta?.revision||null;
   try{
    const d=await request('draft',{date});
-   if(activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+   if(connection!==origin||pending||revisions.get(date)!==base||activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
    if(!d||!d.found||!d.revision)return;
-   if(typeof revisions!=='undefined')revisions.set(date,d.revision);
-   if(knownRev&&d.revision===knownRev&&meta?.signature===curSig)return;
-   const isClean=(typeof dirty!=='undefined'&&!dirty)||isDefaultBlankDraft(draft)||(meta&&meta.signature===curSig);
+   if(base===d.revision&&meta?.revision===base&&meta.signature===curSig)return;
+   const isClean=(typeof dirty!=='undefined'&&!dirty)||(meta&&meta.signature===curSig);
    if(!isClean){
     if(!knownRev||d.revision!==knownRev){if(typeof say==='function')say(date+' · 云端已有更新草稿，可点「读取云端草稿」核对同步');}
     return;
    }
    const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);
-   if(activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+   if(connection!==origin||pending||revisions.get(date)!==base||activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+   revisions.set(date,d.revision);
    if(JSON.stringify(next)===curSig){saveSyncedDraftMeta(date,d.revision,curSig);return;}
    if(typeof checkpoint==='function')checkpoint();
    draft=next;
@@ -1662,12 +1714,16 @@ for(const dialog of document.querySelectorAll('dialog')){
    }
    if(action==='publish'&&res&&res.revision){
     const pubDate=options.date||(typeof activeDate!=='undefined'?activeDate:'');
-    if(pubDate&&typeof draft!=='undefined')saveSyncedDraftMeta(pubDate,res.revision,JSON.stringify(draft));
+    if(pubDate&&options.draft)saveSyncedDraftMeta(pubDate,res.revision,JSON.stringify(options.draft));
     const todayStr=typeof chinaToday==='function'?chinaToday():'';
     if(pubDate&&pubDate===todayStr){
      localPublishedRev=res.revision;localPublishedDate=pubDate;
      updateCrButton();
      if(crDialog.open)renderRemoteTab();
+     if(res.pausedPlanCount>0){
+      showBannerToast('📌 今日临时公告已覆盖置顶','已自动停用今日 '+res.pausedPlanCount+' 条定时 Plan；今日后续自习定时也将显示此最新公告','ok',7500);
+     }
+     try{window.dispatchEvent(new CustomEvent('nb-main-published',{detail:{date:pubDate,res}}));}catch{}
      while(publishTimers.length)clearTimeout(publishTimers.pop());
      for(const delay of [5000,15000,30000]){
       publishTimers.push(setTimeout(()=>{if(connection)fetchCrStatus(false);},delay));
@@ -1707,9 +1763,9 @@ for(const dialog of document.querySelectorAll('dialog')){
  };
  el('nb-add-rule').onclick=()=>{
   if(!remoteCfg)return;
-  remoteCfg.schedules=collectRulesFromDom();
+  remoteCfg=collectConfigFromDom();markEdit();
   remoteCfg.schedules.push({id:'rule_'+Date.now(),name:'自习定时',target:'notice',enabled:true,days:[1,2,3,4,5],openTime:'18:30',closeTime:'21:00',autoLock:true});
-  renderConfigTab();
+  renderConfigTab(true);
  };
  el('nb-cfg-save').onclick=saveRemoteConfig;
  el('nb-cfg-export').onclick=exportConfigJson;
@@ -1730,6 +1786,11 @@ for(const dialog of document.querySelectorAll('dialog')){
   fetchCrStatus(false);
   autoSyncNoticeDraft(force);
  };
+ window.__NB_CLASSROOM_BRIDGE__={
+  getStatus:()=>latestStatus,
+  refreshStatus:(manual=false)=>fetchCrStatus(manual),
+  toast:(title,sub,variant,ms)=>showBannerToast(title,sub,variant,ms)
+ };
  setInterval(()=>{if(!document.hidden&&connection)fetchCrStatus(false);},POLL_MS);
  document.addEventListener('visibilitychange',()=>triggerNoticeAuto(false));
  window.addEventListener('focus',()=>triggerNoticeAuto(false));
@@ -1738,6 +1799,1219 @@ for(const dialog of document.querySelectorAll('dialog')){
  if(workDateEl)workDateEl.addEventListener('change',()=>setTimeout(()=>autoSyncNoticeDraft(true),250));
  setTimeout(()=>{updateCrButton();triggerNoticeAuto(true);},600);
 })();
+
+// BEGIN NOTICE PREPUBLISH PLAN V140
+// Simple & Zero-Squeeze Scheduled Notice Publisher (v1.4.0, shared by Desktop & Mobile Notice Editors)
+(function(){
+ 'use strict';
+ if(typeof viewer!=='undefined'&&viewer)return;
+
+ const isMobile=!!document.querySelector('.topbar');
+ const WEEK_LABELS=['日','一','二','三','四','五','六'];
+ const LOCAL_SLOTS_KEY=()=>'notice-local-plan-slots-v1|'+(typeof scope==='function'?scope():'local');
+ const LOCAL_TPLS_KEY=()=>'notice-local-time-templates-v1|'+(typeof scope==='function'?scope():'local');
+
+ const DEFAULT_TEMPLATES=[
+  {
+   id:'tpl_weekday_default',
+   name:'工作日课间',
+   description:'周一至周五常用课间时间',
+   applyMode:'weekly',
+   defaultDays:[1,2,3,4,5],
+   slots:[
+    {slotId:'slot_am2',label:'第2节课间',startTime:'09:50',endTime:'10:00',days:[1,2,3,4,5],misfirePolicy:'skip',autoLock:false,defaultTitle:'课间通知',allowDeferTarget:true},
+    {slotId:'slot_pm1',label:'下午第1节课间',startTime:'14:50',endTime:'15:00',days:[1,2,3,4,5],misfirePolicy:'skip',autoLock:false,defaultTitle:'下午课间提醒',allowDeferTarget:true},
+    {slotId:'slot_dismiss',label:'放学前提醒',startTime:'17:15',endTime:'17:30',days:[1,2,3,4,5],misfirePolicy:'skip',autoLock:false,defaultTitle:'放学前注意事项',allowDeferTarget:true}
+   ]
+  }
+ ];
+
+ const style=document.createElement('style');
+ style.textContent=`
+  /* Entry button: blends cleanly into existing header/dateBar with zero canvas squeeze */
+  #nb-plan-entry{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-weight:700;position:relative;border-radius:8px;cursor:pointer}
+  #nb-plan-entry.has-items{background:#eef7f1!important;border-color:#86c5a3!important;color:#15533a!important}
+  #nb-plan-entry.in-slot{background:#1d6b4e!important;border-color:#1d6b4e!important;color:#fff!important}
+  #nb-plan-entry .nb-pe-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#1d6b4e;color:#fff;font-size:11px;font-weight:700;line-height:1}
+  #nb-plan-entry.in-slot .nb-pe-cnt{background:rgba(255,255,255,.24);color:#fff}
+  #nb-plan-entry .nb-pe-dot{width:7px;height:7px;border-radius:50%;background:#f59e0b;display:inline-block}
+  #nb-plan-entry [hidden]{display:none!important}
+  .topbar #nb-plan-entry{min-height:40px;padding:6px 10px;font-size:12px;border-radius:12px}
+
+  /* Zero-squeeze inline status strip (replaces existing hint line in-place ONLY while editing a timed notice) */
+  .nb-inline-mode{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px;padding:3px 10px;border-radius:8px;background:#edf7f1;border:1px solid #b7dcc6;color:#154b35;font-size:12.5px;line-height:1.3;flex-wrap:nowrap;overflow:hidden}
+  .nb-inline-mode.is-warn{background:#fffbeb;border-color:#f6c860;color:#854d0e}
+  .nb-inline-mode.is-paused{background:#f1f5f9;border-color:#cbd5e1;color:#475569}
+  .nb-inline-left{display:flex;align-items:center;gap:7px;min-width:0;flex:1;overflow:hidden}
+  .nb-inline-title{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nb-inline-state{font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.85);white-space:nowrap;flex-shrink:0}
+  .nb-inline-actions{display:flex;align-items:center;gap:5px;flex-shrink:0}
+  .nb-inline-link{border:1px solid rgba(21,75,53,.22)!important;background:#fff!important;color:#154b35!important;min-height:0!important;height:24px;padding:0 8px!important;border-radius:6px!important;font-size:12px!important;font-weight:600;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center}
+  .nb-inline-link:hover{background:#e1f1e7!important}
+  .nb-inline-link.subtle{background:transparent!important;border-color:transparent!important;color:#526b5e!important}
+  .nb-inline-link.subtle:hover{background:rgba(21,75,53,.08)!important;color:#154b35!important}
+  .nb-inline-mode-mobile{padding:2px 6px;border-radius:8px;width:100%}
+  .nb-inline-mode-mobile .nb-inline-link{height:26px;padding:0 7px!important;font-size:11.5px!important}
+
+  /* Clean, friendly Apple/WeChat-style modal */
+  .nb-sp-dialog{width:min(580px,calc(100vw - 16px));max-height:88dvh;overflow:hidden;border:0;border-radius:20px;padding:0;color:#1b352c;background:#f6f9f7;font:14px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 24px 60px rgba(15,41,32,.24)}
+  .nb-sp-dialog[open]{display:flex;flex-direction:column}
+  .nb-sp-dialog::backdrop{background:rgba(15,35,28,.44);backdrop-filter:blur(3px)}
+  .nb-sp-dialog *{box-sizing:border-box}
+  .nb-sp-dialog [hidden],.nb-te-dialog [hidden]{display:none!important}
+  .nb-sp-dialog button{min-height:0!important;font-family:inherit;cursor:pointer;transition:background .14s,border-color .14s}
+  .nb-sp-head{background:#fff;padding:15px 18px 12px;border-bottom:1px solid #e6eee9;display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
+  .nb-sp-head-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .nb-sp-head h2{margin:0;font-size:17px;font-weight:800;color:#12382b}
+  .nb-sp-sub{font-size:12.5px;color:#5f786b;margin:0;line-height:1.45}
+  .nb-sp-close{width:34px;height:34px;padding:0!important;border-radius:10px!important;border:1px solid #dce6df!important;background:#f4f8f5!important;color:#274e3d!important;font-size:18px!important;display:inline-flex;align-items:center;justify-content:center}
+  .nb-sp-close:hover{background:#e6f0ea!important}
+  .nb-sp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#edf3ef;padding:3px;border-radius:11px}
+  .nb-sp-tab{border:0!important;height:34px;border-radius:8px!important;background:transparent!important;color:#516c5f!important;font-size:13.5px!important;font-weight:700}
+  .nb-sp-tab.active{background:#fff!important;color:#14503a!important;box-shadow:0 2px 6px rgba(15,41,32,.07)}
+
+  .nb-sp-body{flex:1 1 auto;overflow-y:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:13px;-webkit-overflow-scrolling:touch}
+  .nb-sp-card{background:#fff;border:1px solid #e1eae4;border-radius:14px;padding:13px 14px;display:flex;flex-direction:column;gap:10px}
+  .nb-sp-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .nb-sp-card-title{font-size:14px;font-weight:800;color:#153d2f}
+  .nb-sp-mini-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .nb-sp-link{border:0!important;background:transparent!important;color:#1d6b4e!important;font-size:12.5px!important;font-weight:700;padding:3px 6px!important;border-radius:7px!important}
+  .nb-sp-link:hover{background:#eaf5ee!important}
+
+  .nb-quick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px}
+  .nb-quick-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px!important;border-radius:12px!important;border:1.5px solid #d5e5db!important;background:#f8fbf9!important;color:#154031!important;text-align:left}
+  .nb-quick-tile:hover{background:#eaf6ef!important;border-color:#69b48d!important}
+  .nb-quick-tile strong{font-size:14px;font-weight:800;line-height:1.25}
+  .nb-quick-tile span{font-size:12px;color:#557263}
+  .nb-quick-tile.custom{border-style:dashed!important;background:#fff!important;color:#285b47!important;justify-content:center}
+
+  .nb-day-head{font-size:12.5px;font-weight:800;color:#4f6b5d;padding:2px 2px 0;display:flex;align-items:center;justify-content:space-between}
+  .nb-item-card{background:#fff;border:1px solid #e0e9e3;border-radius:13px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .nb-item-card.st-missed{background:#fffbf0;border-color:#f5c869}
+  .nb-item-card.st-paused{background:#f8fafc;border-color:#d8e0e8}
+  .nb-item-card.st-active{background:#f0f9ff;border-color:#7dd3fc}
+  .nb-item-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+  .nb-item-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .nb-item-time{font-size:14px;font-weight:800;color:#143e2f;font-variant-numeric:tabular-nums}
+  .nb-item-name{font-size:13.5px;font-weight:700;color:#25493b}
+  .nb-item-status{font-size:12px;color:#5a7467;line-height:1.35}
+  .nb-item-status.ok{color:#15803d;font-weight:600}
+  .nb-item-status.warn{color:#b45309;font-weight:600}
+  .nb-item-status.info{color:#0369a1;font-weight:600}
+  .nb-item-btns{display:flex;align-items:center;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
+  .nb-btn-sm{height:31px;padding:0 10px!important;border-radius:8px!important;border:1px solid #cfdcd3!important;background:#fff!important;color:#1d4b3a!important;font-size:12.5px!important;font-weight:700}
+  .nb-btn-sm:hover{background:#eef6f0!important}
+  .nb-btn-sm.primary{background:#1d6b4e!important;border-color:#1d6b4e!important;color:#fff!important}
+  .nb-btn-sm.primary:hover{background:#16543d!important}
+  .nb-btn-sm.danger{color:#b91c1c!important;border-color:#f2c6c6!important}
+  .nb-btn-sm.danger:hover{background:#fef2f2!important}
+
+  .nb-empty-tip{text-align:center;padding:18px 12px;color:#6c8377;font-size:13px;background:#fff;border:1px dashed #d4e0d8;border-radius:13px}
+  .nb-foot-note{font-size:12px;color:#5b7366;background:#eef5f0;border-radius:10px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+
+  /* Simple Time Editor Sub-Dialog */
+  .nb-te-dialog{width:min(420px,calc(100vw - 24px));border:0;border-radius:18px;padding:0;color:#1b352c;background:#fff;font:14px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 22px 54px rgba(15,41,32,.26)}
+  .nb-te-dialog::backdrop{background:rgba(15,35,28,.45);backdrop-filter:blur(2px)}
+  .nb-te-dialog *{box-sizing:border-box}
+  .nb-te-head{padding:15px 18px 10px;border-bottom:1px solid #edf2ee;display:flex;align-items:center;justify-content:space-between}
+  .nb-te-head h3{margin:0;font-size:16px;font-weight:800}
+  .nb-te-body{padding:14px 18px 16px;display:flex;flex-direction:column;gap:12px}
+  .nb-field{display:flex;flex-direction:column;gap:5px}
+  .nb-field label{font-size:12.5px;font-weight:700;color:#4f6b5d;margin:0}
+  .nb-field input,.nb-field select{width:100%!important;height:38px;min-height:38px!important;padding:0 10px!important;border:1px solid #ccd9d0;border-radius:10px;font-size:14px!important;background:#fbfdfb;color:#16382b;margin:0!important}
+  .nb-time-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+  .nb-adv{border-top:1px solid #edf2ee;padding-top:8px}
+  .nb-adv summary{font-size:12.5px;color:#5a7567;font-weight:600;cursor:pointer;user-select:none;padding:3px 0}
+  .nb-adv-body{display:flex;flex-direction:column;gap:10px;padding-top:10px}
+  .nb-check-line{display:flex!important;align-items:center;gap:8px;font-size:13px;color:#24483a;cursor:pointer}
+  .nb-check-line input{width:17px!important;height:17px!important;min-height:0!important;margin:0!important;flex:0 0 auto;accent-color:#1d6b4e}
+  .nb-te-foot{display:flex;gap:8px;justify-content:flex-end;padding-top:4px}
+  .nb-te-foot button{height:38px;padding:0 16px!important;border-radius:10px!important;font-size:13.5px!important;font-weight:700}
+
+  /* Simple Preset Manager */
+  .nb-preset-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:6px;padding:8px 10px;background:#f7faf8;border:1px solid #e1eae4;border-radius:11px}
+  .nb-preset-row input[type=text]{min-width:0;width:100%!important;height:34px;min-height:34px!important;padding:0 8px!important;border:1px solid #ccd9d0;border-radius:8px;font-size:13px!important;background:#fff;margin:0!important}
+  .nb-preset-row input[type=time]{width:86px!important;height:34px;min-height:34px!important;padding:0 5px!important;border:1px solid #ccd9d0;border-radius:8px;font-size:13px!important;background:#fff;margin:0!important}
+  .nb-preset-days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;max-width:300px}
+  .nb-preset-day{display:inline-flex;align-items:center;justify-content:center;height:28px;border-radius:7px;border:1px solid #cbd9ce;background:#fff;color:#4f6b5d;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
+  .nb-preset-day.on{background:#1d6b4e;border-color:#1d6b4e;color:#fff}
+  .nb-sp-msg{font-size:12.5px;color:#1d6b4e;min-height:18px}
+  .nb-sp-msg.err{color:#b91c1c;font-weight:700}
+
+  @media(max-width:540px){
+   .nb-item-card{flex-direction:column;align-items:stretch;gap:8px}
+   .nb-item-btns{justify-content:flex-start}
+   .nb-quick-grid{grid-template-columns:1fr 1fr}
+   .nb-preset-row{grid-template-columns:1fr 1fr;gap:6px}
+   .nb-preset-row input[type=text]{grid-column:1 / -1}
+   .nb-preset-row input[type=time]{width:100%!important}
+  }
+ `;
+ document.head.append(style);
+
+ // --- Helpers ---
+ function todayStr(){return typeof chinaToday==='function'?chinaToday():new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());}
+ function addDaysStr(dateStr,offset){const d=new Date(dateStr+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
+ function weekdayOf(dateStr){return new Date(dateStr+'T12:00:00Z').getUTCDay();}
+ function friendlyDate(dateStr){
+  const t=todayStr(),tom=addDaysStr(t,1),after=addDaysStr(t,2);
+  const wk='周'+WEEK_LABELS[weekdayOf(dateStr)];
+  const md=dateStr.slice(5).replace('-','月')+'日';
+  if(dateStr===t)return '今天 · '+md+'（'+wk+'）';
+  if(dateStr===tom)return '明天 · '+md+'（'+wk+'）';
+  if(dateStr===after)return '后天 · '+md+'（'+wk+'）';
+  return md+'（'+wk+'）';
+ }
+ function addMinutesHHMM(hhmm,delta){
+  const [h,m]=String(hhmm||'09:50').split(':').map(Number);
+  const t=Math.min(23*60+59,Math.max(0,(Number.isFinite(h)?h:9)*60+(Number.isFinite(m)?m:50)+delta));
+  return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+ }
+ function makeSlotId(dateStr){return 'slot_'+dateStr.replace(/-/g,'')+'_'+Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-3);}
+ function esc(s){return String(s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));}
+ function toast(title,sub,variant='info',ms=5500){
+  if(window.__NB_CLASSROOM_BRIDGE__?.toast)window.__NB_CLASSROOM_BRIDGE__.toast(title,sub,variant,ms);
+  else if(typeof say==='function')say(title+(sub?' · '+sub:''));
+ }
+ function getClassroomStatus(){return window.__NB_CLASSROOM_BRIDGE__?.getStatus?.()||null;}
+
+ // --- State ---
+ let cloudQueue=[];
+ let cloudQueueRev=null;
+ let templates=structuredClone(DEFAULT_TEMPLATES);
+ let templatesRev=null;
+ let templatesLoaded=false;
+ let selectedTplId=DEFAULT_TEMPLATES[0].id;
+ let activeSlotId=null; // null = normal daily notice; string = editing a timed notice
+ let lastObservedDate=typeof activeDate!=='undefined'?activeDate:todayStr();
+ let queueBusy=false;
+ let switchingSlot=false;
+ let activeModalTab='plan';
+
+ function readLocalSlots(){
+  try{const r=JSON.parse(localStorage.getItem(LOCAL_SLOTS_KEY())||'{}');return r&&typeof r==='object'?r:{};}
+  catch{return {};}
+ }
+ function writeLocalSlots(map){try{localStorage.setItem(LOCAL_SLOTS_KEY(),JSON.stringify(map));}catch{}}
+ function readLocalTemplates(){
+  try{const r=JSON.parse(localStorage.getItem(LOCAL_TPLS_KEY())||'null');return Array.isArray(r)&&r.length?r:null;}
+  catch{return null;}
+ }
+ function writeLocalTemplates(list){try{localStorage.setItem(LOCAL_TPLS_KEY(),JSON.stringify(list));}catch{}}
+
+ const savedTpls=readLocalTemplates();
+ if(savedTpls){templates=savedTpls;selectedTplId=templates[0]?.id||selectedTplId;}
+
+ function getSlotsForDate(date){
+  const localMap=readLocalSlots();
+  const localList=Array.isArray(localMap[date])?localMap[date]:[];
+  const byId=new Map();
+  for(const c of cloudQueue){
+   if(c&&c.date===date)byId.set(c.id,{...c,source:'cloud'});
+  }
+  for(const l of localList){
+   if(!l||!l.id)continue;
+   if(byId.has(l.id)){
+    const m={...byId.get(l.id)};
+    if(l.localDirty){
+     m.label=l.label||m.label;
+     m.startTime=l.startTime||m.startTime;
+     m.endTime=l.endTime||m.endTime;
+     m.misfirePolicy=l.misfirePolicy||m.misfirePolicy;
+     m.autoLock=l.autoLock===true;
+     m.localDirty=true;
+    }
+    byId.set(l.id,m);
+   }else{
+    byId.set(l.id,{...l,source:'local'});
+   }
+  }
+  return [...byId.values()].sort((a,b)=>String(a.startTime||'').localeCompare(String(b.startTime||''))||String(a.endTime||'').localeCompare(String(b.endTime||'')));
+ }
+
+ function getAllUpcomingSlots(){
+  const t=todayStr();
+  const map=new Map();
+  for(const c of cloudQueue){
+   if(c&&c.date>=t)map.set(c.id,{...c,source:'cloud'});
+  }
+  const localMap=readLocalSlots();
+  for(const [d,list] of Object.entries(localMap)){
+   if(d<t||!Array.isArray(list))continue;
+   for(const l of list){
+    if(!l||!l.id)continue;
+    if(!map.has(l.id))map.set(l.id,{...l,date:d,source:'local'});
+   }
+  }
+  return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date)||String(a.startTime||'').localeCompare(String(b.startTime||'')));
+ }
+
+ function upsertLocalSlotMeta(date,meta){
+  const map=readLocalSlots();
+  const list=Array.isArray(map[date])?map[date]:[];
+  const idx=list.findIndex(s=>s&&s.id===meta.id);
+  if(idx>=0)list[idx]={...list[idx],...meta};
+  else list.push({...meta});
+  map[date]=list;
+  writeLocalSlots(map);
+ }
+
+ function removeLocalSlotMeta(date,id){
+  const map=readLocalSlots();
+  if(!Array.isArray(map[date]))return;
+  map[date]=map[date].filter(s=>s&&s.id!==id);
+  if(!map[date].length)delete map[date];
+  writeLocalSlots(map);
+ }
+
+ function resolveReceipt(slot){
+  if(!slot||slot.source==='local')return {code:'draft',icon:'✏️',short:'还没保存',text:'写好内容后点保存按钮，才会发给教室',cls:''};
+  if(slot.enabled===false){
+   const isOv=slot.pausedReason==='main-override';
+   return {code:'paused',icon:'⏸️',short:'已暂停',text:isOv?'已暂停（今天新发的普通公告已覆盖，需要可点恢复）':'已暂停',cls:''};
+  }
+  const st=getClassroomStatus();
+  const summary=st?.noticeQueueSummary;
+  const hit=Array.isArray(summary?.items)?summary.items.find(it=>it&&it.id===slot.id):null;
+  if(hit&&hit.rev===slot.revision){
+   if(hit.st==='active')return {code:'active',icon:'🔵',short:'正在显示',text:'教室大屏现在正在显示这条公告',cls:'info'};
+   if(hit.st==='ready')return {code:'ready',icon:'🟢',short:'教室已存好',text:'教室已提前存进硬盘，下午断网也能准点弹',cls:'ok'};
+   if(hit.st==='displayed'){
+    const late=hit.late>60?('（联网后晚了 '+Math.round(hit.late/60)+' 分钟补发）'):'';
+    return {code:'displayed',icon:'✅',short:'已显示过',text:'教室已经准点显示过这条公告'+late,cls:'ok'};
+   }
+   if(hit.st==='dismissed')return {code:'displayed',icon:'✅',short:'已显示过',text:'已显示（上课时被老师点隐藏收起）',cls:'ok'};
+   if(hit.st==='deferred')return {code:'deferred',icon:'🕒',short:'已顺延',text:'错过原时间，已自动改到 '+(hit.defTo||'下个课间')+' 弹出',cls:'info'};
+   if(hit.st==='missed')return {code:'missed',icon:'⚠️',short:'错过了',text:'教室当时断网/休眠错过了，没有打断上课',cls:'warn'};
+   if(hit.st==='paused')return {code:'paused',icon:'⏸️',short:'已暂停',text:'教室端已暂停（被今天新发的普通公告覆盖）',cls:''};
+  }
+  return {code:'pending',icon:'🟡',short:'等教室联网',text:'已发到云端，等教室有网会自动下载存好',cls:'warn'};
+ }
+
+ // --- Mount ONE lightweight entry button (Zero canvas squeeze!) ---
+ const entryBtn=document.createElement('button');
+ entryBtn.id='nb-plan-entry';
+ entryBtn.type='button';
+ entryBtn.innerHTML='<span>⏰</span><span id="nb-pe-label">'+(isMobile?'定时':'定时发')+'</span><span id="nb-pe-cnt" class="nb-pe-cnt" hidden>0</span><span id="nb-pe-dot" class="nb-pe-dot" hidden></span>';
+
+ if(isMobile){
+  const crBtn=document.getElementById('nb-cr-btn');
+  const menuBtn=document.getElementById('menu');
+  if(crBtn)crBtn.before(entryBtn);
+  else if(menuBtn)menuBtn.before(entryBtn);
+ }else{
+  const pubBtn=document.getElementById('publish');
+  if(pubBtn)pubBtn.before(entryBtn);
+  else document.querySelector('header')?.append(entryBtn);
+ }
+
+ // Reuse existing single-line hint area in-place ONLY while editing a timed notice (0px extra height!)
+ const desktopHintEl=!isMobile?document.querySelector('.workspace > .hint'):null;
+ const desktopHintOriginal=desktopHintEl?desktopHintEl.innerHTML:'';
+ const mobileMetaEl=isMobile?document.querySelector('.boardMeta'):null;
+ const mobileMetaOriginal=mobileMetaEl?mobileMetaEl.innerHTML:'';
+
+ // --- Unified Simple Dialog (Schedule + Presets in ONE friendly window) ---
+ const mainDialog=document.createElement('dialog');
+ mainDialog.id='nb-sp-dialog';
+ mainDialog.className='nb-sp-dialog';
+ mainDialog.innerHTML=`
+  <div class="nb-sp-head">
+   <div class="nb-sp-head-top">
+    <h2>⏰ 定时发公告</h2>
+    <button type="button" id="nb-sp-close" class="nb-sp-close" aria-label="关闭">×</button>
+   </div>
+   <p class="nb-sp-sub">提前选好课间时间写内容，教室有网会自动提前存好，下午断网也能准点弹出来。</p>
+   <div class="nb-sp-tabs">
+    <button type="button" class="nb-sp-tab active" data-tab="plan">📅 定时安排</button>
+    <button type="button" class="nb-sp-tab" data-tab="presets">⚙️ 常用课间时间</button>
+   </div>
+  </div>
+  <div class="nb-sp-body">
+   <div id="nb-sp-pane-plan" style="display:flex;flex-direction:column;gap:12px">
+    <div class="nb-sp-card">
+     <div class="nb-sp-card-head">
+      <span class="nb-sp-card-title" id="nb-sp-add-title">点一下课间，直接开始写</span>
+      <div class="nb-sp-mini-links">
+       <button type="button" class="nb-sp-link" id="nb-sp-batch-week">排本周工作日</button>
+       <button type="button" class="nb-sp-link" id="nb-sp-batch-next">排下周一~五</button>
+      </div>
+     </div>
+     <div id="nb-sp-quick-grid" class="nb-quick-grid"></div>
+    </div>
+
+    <div id="nb-sp-list" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div id="nb-sp-tomorrow" class="nb-foot-note"></div>
+    <div id="nb-sp-plan-msg" class="nb-sp-msg" role="status"></div>
+   </div>
+
+   <div id="nb-sp-pane-presets" hidden style="display:flex;flex-direction:column;gap:12px">
+    <div class="nb-sp-card">
+     <div class="nb-sp-card-head">
+      <select id="nb-pr-select" style="height:34px;border:1px solid #ccd9d0;border-radius:9px;padding:0 10px;background:#fff;font-weight:700;max-width:220px"></select>
+      <div class="nb-sp-mini-links">
+       <button type="button" class="nb-sp-link" id="nb-pr-new">＋ 新建一套时间</button>
+       <button type="button" class="nb-sp-link" id="nb-pr-del" style="color:#b91c1c!important">删除这套</button>
+      </div>
+     </div>
+     <div class="nb-field">
+      <label>这套时间的名字</label>
+      <input id="nb-pr-name" type="text" maxlength="40" placeholder="例如：工作日课间、期中考试时间">
+     </div>
+     <div class="nb-field">
+      <label>每周哪几天用这套时间（点按开关）</label>
+      <div id="nb-pr-days" class="nb-preset-days"></div>
+     </div>
+     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:2px">
+      <strong style="font-size:13px;color:#274e3d">常用课间时间段</strong>
+      <button type="button" class="nb-btn-sm" id="nb-pr-add-slot">＋ 加一个课间</button>
+     </div>
+     <div id="nb-pr-slots" style="display:flex;flex-direction:column;gap:7px"></div>
+     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+      <button type="button" class="nb-btn-sm" id="nb-pr-reload">↻ 重新读取</button>
+      <button type="button" class="nb-btn-sm primary" id="nb-pr-save">💾 保存（电脑/手机同步）</button>
+     </div>
+     <div id="nb-pr-msg" class="nb-sp-msg" role="status"></div>
+    </div>
+   </div>
+  </div>
+ `;
+ document.body.append(mainDialog);
+
+ // --- Minimal Time Editor Sub-Dialog (hides advanced options under a collapsible toggle) ---
+ const timeDialog=document.createElement('dialog');
+ timeDialog.id='nb-te-dialog';
+ timeDialog.className='nb-te-dialog';
+ timeDialog.innerHTML=`
+  <div class="nb-te-head">
+   <h3 id="nb-te-title">设置弹出时间</h3>
+   <button type="button" id="nb-te-close" class="nb-sp-close" aria-label="关闭">×</button>
+  </div>
+  <div class="nb-te-body">
+   <div class="nb-field">
+    <label for="nb-te-label">给这条通知起个好记的名字</label>
+    <input id="nb-te-label" type="text" maxlength="40" placeholder="例如：下午第1节课间、交体检表">
+   </div>
+   <div class="nb-field">
+    <label for="nb-te-date">哪一天弹出</label>
+    <input id="nb-te-date" type="date">
+   </div>
+   <div class="nb-field">
+    <label>什么时间显示（到结束时间自动收起，不耽误上课）</label>
+    <div class="nb-time-row">
+     <input id="nb-te-start" type="time">
+     <span style="color:#6c8377;font-weight:700">到</span>
+     <input id="nb-te-end" type="time">
+    </div>
+   </div>
+   <details class="nb-adv" id="nb-te-adv">
+    <summary>更多设置（一般不用改）</summary>
+    <div class="nb-adv-body">
+     <div class="nb-field">
+      <label for="nb-te-policy">如果当时教室断网错过了怎么办？</label>
+      <select id="nb-te-policy">
+       <option value="skip">自动跳过，不打断下节课（推荐）</option>
+       <option value="defer">自动改到当天下一个课间再弹</option>
+       <option value="immediate">重要通知：联网后立刻补发出来</option>
+      </select>
+     </div>
+     <label class="nb-check-line"><input type="checkbox" id="nb-te-lock"> 弹出时锁住大屏，不让学生点掉</label>
+    </div>
+   </details>
+   <div id="nb-te-msg" class="nb-sp-msg" role="status"></div>
+   <div class="nb-te-foot">
+    <button type="button" class="nb-btn-sm" id="nb-te-cancel">取消</button>
+    <button type="button" class="nb-btn-sm primary" id="nb-te-ok">确定</button>
+   </div>
+  </div>
+ `;
+ document.body.append(timeDialog);
+
+ // --- Wrap global save() so timed notice drafts NEVER touch daily main draft ---
+ const origSave=window.save;
+ if(typeof origSave==='function'&&!origSave.__nbSlotWrapped){
+  const wrappedSave=function(){
+   if(!activeSlotId)return origSave.apply(this,arguments);
+   dirty=true;
+   const date=activeDate,sid=activeSlotId,value=structuredClone(draft);
+   cachePut('slotDraft|'+date+'|'+sid,{draft:value,date,slotId:sid,updated:new Date().toISOString()})
+    .then(()=>{if(activeDate===date&&activeSlotId===sid&&document.getElementById('saved'))document.getElementById('saved').textContent='定时草稿已暂存本机';})
+    .catch(()=>typeof say==='function'&&say('草稿保存失败'));
+   if(typeof draw==='function')draw();
+   if(typeof renderLayers==='function')renderLayers();
+   if(typeof updateOverflow==='function')updateOverflow();
+  };
+  wrappedSave.__nbSlotWrapped=true;
+  window.save=wrappedSave;
+ }
+
+ // --- Render Zero-Squeeze Entry Button & In-Place Mode Strip ---
+ function renderChrome(){
+  const all=getAllUpcomingSlots();
+  const activeCount=all.filter(s=>s.source==='cloud'&&s.enabled!==false).length;
+  const hasMissed=all.some(s=>resolveReceipt(s).code==='missed');
+  const cntEl=document.getElementById('nb-pe-cnt');
+  const dotEl=document.getElementById('nb-pe-dot');
+
+  entryBtn.classList.toggle('in-slot',activeSlotId!==null);
+  entryBtn.classList.toggle('has-items',activeSlotId===null&&activeCount>0);
+  if(cntEl){
+   cntEl.hidden=activeCount===0;
+   cntEl.textContent=String(activeCount);
+  }
+  if(dotEl)dotEl.hidden=!hasMissed;
+
+  const pubBtn=document.getElementById('publish');
+  const curSlot=activeSlotId?getSlotsForDate(activeDate).find(s=>s.id===activeSlotId):null;
+
+  if(pubBtn){
+   if(curSlot){
+    pubBtn.textContent=isMobile?('存定时 '+curSlot.startTime):('保存这条定时（'+curSlot.startTime+'）');
+   }else{
+    pubBtn.textContent=isMobile?'发布':'发布到教室';
+   }
+  }
+
+  // Update existing single-line hint area IN PLACE (zero extra vertical space!)
+  if(!isMobile&&desktopHintEl){
+   if(!curSlot){
+    desktopHintEl.className='hint';
+    desktopHintEl.innerHTML=desktopHintOriginal;
+   }else{
+    const r=resolveReceipt(curSlot);
+    desktopHintEl.className='nb-inline-mode'+(r.code==='missed'?' is-warn':(r.code==='paused'?' is-paused':''));
+    desktopHintEl.innerHTML=`
+     <div class="nb-inline-left">
+      <span class="nb-inline-title">⏰ 正在写定时公告：${esc(curSlot.startTime)}–${esc(curSlot.endTime)} ${esc(curSlot.label)}</span>
+      <span class="nb-inline-state">${r.icon} ${esc(r.short)}</span>
+     </div>
+     <div class="nb-inline-actions">
+      <button type="button" class="nb-inline-link" id="nb-in-time">改时间</button>
+      <button type="button" class="nb-inline-link" id="nb-in-list">全部定时</button>
+      <button type="button" class="nb-inline-link subtle" id="nb-in-exit">返回普通公告</button>
+     </div>
+    `;
+    document.getElementById('nb-in-time').onclick=()=>openTimeEditor(curSlot,'edit-active');
+    document.getElementById('nb-in-list').onclick=openMainDialog;
+    document.getElementById('nb-in-exit').onclick=()=>switchToSlot(null);
+   }
+  }
+
+  if(isMobile&&mobileMetaEl){
+   if(!curSlot){
+    mobileMetaEl.innerHTML=mobileMetaOriginal;
+   }else{
+    const r=resolveReceipt(curSlot);
+    mobileMetaEl.innerHTML=`
+     <div class="nb-inline-mode nb-inline-mode-mobile${r.code==='missed'?' is-warn':(r.code==='paused'?' is-paused':'')}">
+      <div class="nb-inline-left">
+       <span class="nb-inline-title">⏰ ${esc(curSlot.startTime)} ${esc(curSlot.label)}</span>
+       <span class="nb-inline-state">${r.icon}</span>
+      </div>
+      <div class="nb-inline-actions">
+       <button type="button" class="nb-inline-link" id="nb-in-time">改时间</button>
+       <button type="button" class="nb-inline-link subtle" id="nb-in-exit">退出</button>
+      </div>
+     </div>
+    `;
+    document.getElementById('nb-in-time').onclick=()=>openTimeEditor(curSlot,'edit-active');
+    document.getElementById('nb-in-exit').onclick=()=>switchToSlot(null);
+   }
+  }
+ }
+
+ // --- Switch Canvas Between Normal Notice and Timed Notice ---
+ async function persistCurrentCanvas(){
+  const date=activeDate;
+  if(!activeSlotId){
+   try{await cachePut('draft|'+date,{date,draft:structuredClone(draft)});}catch{}
+  }else{
+   try{await cachePut('slotDraft|'+date+'|'+activeSlotId,{date,slotId:activeSlotId,draft:structuredClone(draft),updated:new Date().toISOString()});}catch{}
+  }
+ }
+
+ function makeBlankSlotDraft(date,slot){
+  const title=slot?.defaultTitle||slot?.label||'课间通知';
+  return {
+   bg:'#fffdf5',
+   items:[
+    {id:crypto.randomUUID(),type:'text',text:title,x:100,y:70,w:1700,size:84,color:'#173d30',bold:true},
+    {id:crypto.randomUUID(),type:'text',text:'双击这里，写要在这个课间提醒大家的内容',x:100,y:210,w:1700,size:54,color:'#21674d',bold:false}
+   ]
+  };
+ }
+
+ async function applyDraftToCanvas(nextDraft,msg){
+  draft=nextDraft;
+  selected=null;
+  history=[];
+  images.clear();
+  if(typeof loadImages==='function')await loadImages();
+  if(typeof controls==='function')controls();
+  dirty=false;
+  if(typeof say==='function'&&msg)say(msg);
+ }
+
+ async function switchToSlot(slotId,targetDate=null){
+  if(switchingSlot||pending)return;
+  if(targetDate&&targetDate!==activeDate&&typeof changeDate==='function'){
+   await persistCurrentCanvas();
+   activeSlotId=null;
+   await changeDate(targetDate,true,false);
+  }
+  if(slotId===activeSlotId){renderChrome();return;}
+  switchingSlot=true;
+  try{
+   await persistCurrentCanvas();
+   const date=activeDate;
+   if(slotId===null){
+    activeSlotId=null;
+    let saved;
+    try{saved=await cacheGet('draft|'+date);}catch{}
+    const next=(saved&&validDraft(saved.draft))?saved.draft:blank(date);
+    await applyDraftToCanvas(next,'已返回普通公告（'+date+'）');
+    renderChrome();
+    return;
+   }
+   const slot=getSlotsForDate(date).find(s=>s.id===slotId);
+   if(!slot){activeSlotId=null;renderChrome();return;}
+   activeSlotId=slot.id;
+   let saved;
+   try{saved=await cacheGet('slotDraft|'+date+'|'+slot.id);}catch{}
+   if(saved&&validDraft(saved.draft)){
+    await applyDraftToCanvas(saved.draft,'正在写定时公告：'+slot.startTime+'–'+slot.endTime+' '+slot.label);
+   }else if(slot.source==='cloud'&&connection){
+    await applyDraftToCanvas(makeBlankSlotDraft(date,slot),'正在读取这条定时公告的原有内容…');
+    try{
+     const d=await request('queue-draft',{id:slot.id});
+     if(activeSlotId===slot.id&&activeDate===date&&d.found&&validDraft(d.draft)){
+      await cachePut('slotDraft|'+date+'|'+slot.id,{date,slotId:slot.id,draft:structuredClone(d.draft)});
+      await applyDraftToCanvas(d.draft,'已打开定时公告：'+slot.startTime+'–'+slot.endTime+' '+slot.label);
+     }
+    }catch(e){
+     if(typeof say==='function')say('读取原有内容失败：'+e.message);
+    }
+   }else{
+    const fresh=makeBlankSlotDraft(date,slot);
+    try{await cachePut('slotDraft|'+date+'|'+slot.id,{date,slotId:slot.id,draft:structuredClone(fresh)});}catch{}
+    await applyDraftToCanvas(fresh,'写好内容后，点击「保存定时」按钮即可');
+   }
+   renderChrome();
+  }finally{
+   switchingSlot=false;
+  }
+ }
+
+ // --- Publish Timed Notice (capture-phase hook on #publish) ---
+ async function publishCurrentSlot(){
+  if(pending||!activeSlotId)return;
+  const date=activeDate,sid=activeSlotId;
+  const slots=getSlotsForDate(date);
+  const cur=slots.find(s=>s.id===sid);
+  if(!cur)return;
+  const start=cur.startTime,end=cur.endTime||addMinutesHHMM(start,15);
+  if(!start||!end||start>=end){
+   if(typeof say==='function')say('结束时间要比开始时间晚，请点「改时间」调整');
+   return;
+  }
+  const overlaps=slots.filter(s=>s.id!==sid&&s.enabled!==false&&s.source==='cloud'&&s.startTime<end&&s.endTime>start);
+  if(overlaps.length){
+   const names=overlaps.map(o=>o.startTime+' '+o.label).join('、');
+   if(!confirm('这个时间和当天另一条定时（'+names+'）重叠了，确定继续保存吗？'))return;
+  }
+  if(!connection){
+   if(typeof say==='function')say('请先导入编辑端连接文件');
+   return;
+  }
+  pending=true;
+  const pubBtn=document.getElementById('publish');
+  if(pubBtn)pubBtn.disabled=true;
+  if(typeof say==='function')say('正在保存定时公告（'+start+'–'+end+'）…');
+  try{
+   await document.fonts.ready;
+   if(typeof loadImages==='function')await loadImages();
+   draw(false);
+   const image=canvas.toDataURL('image/png');
+   draw();
+   const res=await request('queue-save',{
+    slot:{
+     id:cur.id,
+     date,
+     startTime:start,
+     endTime:end,
+     label:cur.label,
+     templateId:cur.templateId,
+     templateSlotId:cur.templateSlotId,
+     misfirePolicy:cur.misfirePolicy||'skip',
+     autoLock:cur.autoLock===true,
+     enabled:true
+    },
+    draft,
+    image,
+    ...(cur.source==='cloud'&&cur.revision?{expectedItemRevision:cur.revision}:{})
+   });
+   if(res.item){
+    const idx=cloudQueue.findIndex(i=>i.id===res.item.id);
+    if(idx>=0)cloudQueue[idx]=res.item;
+    else cloudQueue.push(res.item);
+    cloudQueueRev=res.queueRevision||cloudQueueRev;
+    removeLocalSlotMeta(date,res.item.id);
+    try{await cachePut('slotDraft|'+date+'|'+res.item.id,{date,slotId:res.item.id,draft:structuredClone(draft)});}catch{}
+   }
+   dirty=false;
+   renderChrome();
+   if(typeof say==='function')say('✅ 已保存定时公告（'+start+'–'+end+'），教室有网就会提前下载好');
+   toast('✅ 定时公告已存好',cur.label+'（'+start+'–'+end+'），等教室联网自动下载到硬盘','ok',5500);
+   for(const ms of [3500,10000,25000]){
+    setTimeout(()=>{window.__NB_CLASSROOM_BRIDGE__?.refreshStatus?.(false);},ms);
+   }
+  }catch(err){
+   if(typeof say==='function')say('保存失败：'+err.message);
+  }finally{
+   pending=false;
+   if(pubBtn)pubBtn.disabled=false;
+   renderChrome();
+  }
+ }
+
+ const publishBtn=document.getElementById('publish');
+ if(publishBtn){
+  publishBtn.addEventListener('click',e=>{
+   if(!activeSlotId)return;
+   e.preventDefault();
+   e.stopImmediatePropagation();
+   publishCurrentSlot();
+  },true);
+ }
+
+ // --- Cloud Sync ---
+ async function fetchCloudQueue(force=false){
+  if(!connection)return;
+  try{
+   const res=await request('queue-list',{known:force?null:cloudQueueRev,withSafeWindows:false});
+   if(res&&!res.unchanged&&Array.isArray(res.items)){
+    cloudQueue=res.items;
+    cloudQueueRev=res.revision||null;
+   }
+   renderChrome();
+   if(mainDialog.open&&activeModalTab==='plan')renderPlanTab();
+  }catch{}
+ }
+
+ async function fetchCloudTemplates(force=false){
+  if(!connection)return;
+  if(templatesLoaded&&!force)return;
+  const msg=document.getElementById('nb-pr-msg');
+  try{
+   const res=await request('templates-read');
+   if(res&&Array.isArray(res.templates)&&res.templates.length){
+    templates=res.templates;
+    templatesRev=res.revision||null;
+    templatesLoaded=true;
+    if(!templates.some(t=>t.id===selectedTplId))selectedTplId=templates[0].id;
+    writeLocalTemplates(templates);
+    if(mainDialog.open){
+     renderPlanTab();
+     renderPresetsTab();
+    }
+    if(msg){msg.className='nb-sp-msg';msg.textContent='已同步云端常用课间时间';}
+   }
+  }catch(err){
+   if(msg){msg.className='nb-sp-msg err';msg.textContent='读取失败（先使用本机保存的时间）：'+err.message;}
+  }
+ }
+
+ async function patchSlot(id,patch,okMsg){
+  if(!connection||queueBusy)return;
+  queueBusy=true;
+  try{
+   const cur=cloudQueue.find(i=>i.id===id);
+   const res=await request('queue-patch',{id,patch,...(cur?.revision?{expectedItemRevision:cur.revision}:{})});
+   if(res.item){
+    const idx=cloudQueue.findIndex(i=>i.id===res.item.id);
+    if(idx>=0)cloudQueue[idx]=res.item;
+    else cloudQueue.push(res.item);
+    cloudQueueRev=res.queueRevision||cloudQueueRev;
+    removeLocalSlotMeta(res.item.date,res.item.id);
+   }
+   renderChrome();
+   if(mainDialog.open)renderPlanTab();
+   toast('✅ 已更新',okMsg,'ok',4500);
+   setTimeout(()=>window.__NB_CLASSROOM_BRIDGE__?.refreshStatus?.(false),3500);
+   return true;
+  }catch(err){
+   const msg=document.getElementById('nb-sp-plan-msg');
+   if(msg&&mainDialog.open){msg.className='nb-sp-msg err';msg.textContent='操作失败：'+err.message;}
+   else if(typeof say==='function')say('操作失败：'+err.message);
+   return false;
+  }finally{queueBusy=false;}
+ }
+
+ async function deleteSlot(slot){
+  if(!slot||queueBusy)return;
+  if(!confirm('确定删掉「'+slot.label+'」（'+slot.startTime+'–'+slot.endTime+'）吗？'))return;
+  if(slot.source==='cloud'&&connection){
+   queueBusy=true;
+   try{
+    const res=await request('queue-delete',{id:slot.id});
+    cloudQueue=cloudQueue.filter(i=>i.id!==slot.id);
+    cloudQueueRev=res.queueRevision||cloudQueueRev;
+   }catch(err){
+    queueBusy=false;
+    alert('删除失败：'+err.message);
+    return;
+   }
+   queueBusy=false;
+  }
+  removeLocalSlotMeta(slot.date,slot.id);
+  if(activeSlotId===slot.id)await switchToSlot(null);
+  renderChrome();
+  if(mainDialog.open)renderPlanTab();
+ }
+
+ // --- Minimal Time Sub-Dialog ---
+ let teContext=null;
+ function openTimeEditor(slot,mode){
+  teContext={slot,mode};
+  const isNew=mode==='new-custom';
+  document.getElementById('nb-te-title').textContent=isNew?'自己选一个弹出时间':'修改弹出时间';
+  document.getElementById('nb-te-label').value=slot?.label||'课间提醒';
+  document.getElementById('nb-te-date').value=slot?.date||activeDate||todayStr();
+  document.getElementById('nb-te-start').value=slot?.startTime||'14:50';
+  document.getElementById('nb-te-end').value=slot?.endTime||addMinutesHHMM(slot?.startTime||'14:50',15);
+  document.getElementById('nb-te-policy').value=slot?.misfirePolicy||'skip';
+  document.getElementById('nb-te-lock').checked=slot?.autoLock===true;
+  document.getElementById('nb-te-adv').open=false;
+  document.getElementById('nb-te-msg').textContent='';
+  document.getElementById('nb-te-ok').textContent=isNew?'确定，去写内容':(mode==='patch-cloud'?'保存新时间':'确定');
+  timeDialog.showModal();
+ }
+
+ // Auto-shift end time +15 min when user changes start time if end <= start
+ document.getElementById('nb-te-start').onchange=()=>{
+  const s=document.getElementById('nb-te-start').value;
+  const e=document.getElementById('nb-te-end').value;
+  if(s&&(!e||e<=s))document.getElementById('nb-te-end').value=addMinutesHHMM(s,15);
+ };
+ document.getElementById('nb-te-close').onclick=()=>timeDialog.close();
+ document.getElementById('nb-te-cancel').onclick=()=>timeDialog.close();
+ document.getElementById('nb-te-ok').onclick=async()=>{
+  if(!teContext)return;
+  const label=document.getElementById('nb-te-label').value.trim()||'课间通知';
+  const date=document.getElementById('nb-te-date').value||activeDate;
+  const startTime=document.getElementById('nb-te-start').value;
+  let endTime=document.getElementById('nb-te-end').value;
+  if(!endTime&&startTime)endTime=addMinutesHHMM(startTime,15);
+  const misfirePolicy=document.getElementById('nb-te-policy').value||'skip';
+  const autoLock=document.getElementById('nb-te-lock').checked;
+  const msg=document.getElementById('nb-te-msg');
+  if(!dateOK(date)||!startTime||!endTime||startTime>=endTime){
+   msg.className='nb-sp-msg err';msg.textContent='请选好日期，且结束时间要晚于开始时间';return;
+  }
+
+  const {slot,mode}=teContext;
+  if(mode==='new-custom'){
+   const id=makeSlotId(date);
+   const meta={id,date,startTime,endTime,label,misfirePolicy,autoLock,defaultTitle:label,enabled:true,source:'local',localDirty:true};
+   upsertLocalSlotMeta(date,meta);
+   timeDialog.close();
+   if(mainDialog.open)mainDialog.close();
+   await switchToSlot(id,date);
+   return;
+  }
+
+  if(mode==='patch-cloud'||(mode==='edit-active'&&slot.source==='cloud'&&!dirty&&date===slot.date)){
+   if(connection&&slot.source==='cloud'){
+    const ok=await patchSlot(slot.id,{date,startTime,endTime,label,misfirePolicy,autoLock,enabled:true},'时间已改到 '+date+' '+startTime+'–'+endTime);
+    if(ok)timeDialog.close();
+    return;
+   }
+  }
+
+  // Local update (will upload when user clicks save)
+  const updated={...slot,date,startTime,endTime,label,misfirePolicy,autoLock,localDirty:true};
+  if(date!==slot.date){
+   removeLocalSlotMeta(slot.date,slot.id);
+  }
+  upsertLocalSlotMeta(date,updated);
+  timeDialog.close();
+  if(mode==='edit-active'&&date!==activeDate){
+   await switchToSlot(slot.id,date);
+  }else{
+   renderChrome();
+   if(mainDialog.open)renderPlanTab();
+  }
+ };
+
+ // --- Render Main Dialog: Tab 1 (Simple Schedule Plan) ---
+ function currentTpl(){
+  let t=templates.find(x=>x.id===selectedTplId);
+  if(!t&&templates.length){t=templates[0];selectedTplId=t.id;}
+  return t;
+ }
+
+ function quickPickPresetSlot(presetSlot){
+  const date=activeDate||todayStr();
+  const existing=getSlotsForDate(date);
+  const dup=existing.find(s=>(presetSlot.slotId&&s.templateSlotId===presetSlot.slotId)||(s.startTime===presetSlot.startTime&&s.endTime===presetSlot.endTime));
+  if(dup){
+   mainDialog.close();
+   switchToSlot(dup.id,date);
+   return;
+  }
+  const id=makeSlotId(date);
+  const meta={
+   id,date,
+   startTime:presetSlot.startTime,
+   endTime:presetSlot.endTime,
+   label:presetSlot.label,
+   templateId:currentTpl()?.id,
+   templateSlotId:presetSlot.slotId,
+   misfirePolicy:presetSlot.misfirePolicy||'skip',
+   autoLock:presetSlot.autoLock===true,
+   defaultTitle:presetSlot.defaultTitle||presetSlot.label,
+   enabled:true,
+   source:'local',
+   localDirty:true
+  };
+  upsertLocalSlotMeta(date,meta);
+  mainDialog.close();
+  switchToSlot(id,date);
+ }
+
+ function applyTemplateToDates(tpl,targetDates){
+  let added=0;
+  for(const date of targetDates){
+   const dow=weekdayOf(date);
+   if(tpl.applyMode==='weekly'&&Array.isArray(tpl.defaultDays)&&tpl.defaultDays.length&&!tpl.defaultDays.includes(dow))continue;
+   const existing=getSlotsForDate(date);
+   for(const s of tpl.slots||[]){
+    if(tpl.applyMode==='weekly'&&Array.isArray(s.days)&&s.days.length&&!s.days.includes(dow))continue;
+    const dup=existing.find(e=>(s.slotId&&e.templateSlotId===s.slotId)||(e.startTime===s.startTime&&e.endTime===s.endTime));
+    if(dup)continue;
+    const meta={
+     id:makeSlotId(date),date,startTime:s.startTime,endTime:s.endTime,label:s.label,
+     templateId:tpl.id,templateSlotId:s.slotId,misfirePolicy:s.misfirePolicy||'skip',
+     autoLock:s.autoLock===true,defaultTitle:s.defaultTitle||s.label,enabled:true,source:'local',localDirty:true
+    };
+    upsertLocalSlotMeta(date,meta);
+    existing.push(meta);
+    added++;
+   }
+  }
+  renderChrome();
+  renderPlanTab();
+  return added;
+ }
+
+ function renderPlanTab(){
+  const date=activeDate||todayStr();
+  document.getElementById('nb-sp-add-title').textContent='给「'+friendlyDate(date).split('（')[0]+'」加一条定时';
+
+  const grid=document.getElementById('nb-sp-quick-grid');
+  grid.replaceChildren();
+  const tpl=currentTpl();
+  for(const s of tpl?.slots||[]){
+   const tile=document.createElement('button');
+   tile.type='button';
+   tile.className='nb-quick-tile';
+   tile.innerHTML='<strong>＋ '+esc(s.startTime)+'</strong><span>'+esc(s.label)+'</span>';
+   tile.onclick=()=>quickPickPresetSlot(s);
+   grid.append(tile);
+  }
+  const customTile=document.createElement('button');
+  customTile.type='button';
+  customTile.className='nb-quick-tile custom';
+  customTile.innerHTML='<strong>＋ 自己选时间</strong><span>任选日期和起止时间</span>';
+  customTile.onclick=()=>openTimeEditor({date,startTime:'14:50',endTime:'15:05',label:'课间通知'},'new-custom');
+  grid.append(customTile);
+
+  const listWrap=document.getElementById('nb-sp-list');
+  listWrap.replaceChildren();
+  const all=getAllUpcomingSlots();
+  if(!all.length){
+   const empty=document.createElement('div');
+   empty.className='nb-empty-tip';
+   empty.textContent='还没有排定定时公告。点上面任意一个课间按钮，马上就能开始写。';
+   listWrap.append(empty);
+  }else{
+   const groups=new Map();
+   for(const item of all){
+    if(!groups.has(item.date))groups.set(item.date,[]);
+    groups.get(item.date).push(item);
+   }
+   for(const [d,items] of groups){
+    const hd=document.createElement('div');
+    hd.className='nb-day-head';
+    hd.innerHTML='<span>'+esc(friendlyDate(d))+'</span><span>'+items.length+' 条</span>';
+    listWrap.append(hd);
+
+    for(const slot of items){
+     const r=resolveReceipt(slot);
+     const card=document.createElement('div');
+     card.className='nb-item-card st-'+r.code;
+     card.innerHTML=`
+      <div class="nb-item-info">
+       <div class="nb-item-top">
+        <span class="nb-item-time">${esc(slot.startTime)}–${esc(slot.endTime)}</span>
+        <span class="nb-item-name">${esc(slot.label)}</span>
+       </div>
+       <div class="nb-item-status ${r.cls}">${r.icon} ${esc(r.text)}</div>
+      </div>
+      <div class="nb-item-btns"></div>
+     `;
+     const btns=card.querySelector('.nb-item-btns');
+     const editB=document.createElement('button');
+     editB.type='button';editB.className='nb-btn-sm'+(slot.source==='local'?' primary':'');
+     editB.textContent=slot.source==='local'?'去写内容':'编辑';
+     editB.onclick=()=>{mainDialog.close();switchToSlot(slot.id,slot.date);};
+     btns.append(editB);
+
+     if(r.code==='missed'&&slot.source==='cloud'){
+      const rtB=document.createElement('button');
+      rtB.type='button';rtB.className='nb-btn-sm primary';rtB.textContent='现在补发';
+      rtB.onclick=()=>patchSlot(slot.id,{mode:'retrigger-now',durationMinutes:15},'已安排教室立刻补发「'+slot.label+'」');
+      btns.append(rtB);
+     }
+     if(slot.source==='cloud'&&slot.enabled===false){
+      const resB=document.createElement('button');
+      resB.type='button';resB.className='nb-btn-sm primary';resB.textContent='恢复定时';
+      resB.onclick=()=>patchSlot(slot.id,{enabled:true},'已恢复定时「'+slot.label+'」');
+      btns.append(resB);
+     }
+     const tmB=document.createElement('button');
+     tmB.type='button';tmB.className='nb-btn-sm';tmB.textContent='改时间';
+     tmB.onclick=()=>openTimeEditor(slot,slot.source==='cloud'?'patch-cloud':'edit-local');
+     btns.append(tmB);
+
+     const delB=document.createElement('button');
+     delB.type='button';delB.className='nb-btn-sm danger';delB.textContent='删';
+     delB.onclick=()=>deleteSlot(slot);
+     btns.append(delB);
+
+     listWrap.append(card);
+    }
+   }
+  }
+
+  // Tomorrow main notice cache hint
+  const tom=addDaysStr(todayStr(),1);
+  const st=getClassroomStatus();
+  const hasTom=st&&st.noticeTomorrowDate===tom&&!!st.noticeTomorrowRevision;
+  const tomBar=document.getElementById('nb-sp-tomorrow');
+  tomBar.innerHTML='<span>明天普通公告（'+tom.slice(5)+'）：'+(hasTom?'<strong style="color:#15803d">🟢 教室已提前存好</strong>':'<span>暂未提前存好（若明天已发布，教室有网会自动下载）</span>')+'</span><button type="button" class="nb-sp-link" id="nb-sp-refresh">↻ 刷新教室状态</button>';
+  document.getElementById('nb-sp-refresh').onclick=async()=>{
+   const msg=document.getElementById('nb-sp-plan-msg');
+   msg.className='nb-sp-msg';msg.textContent='正在刷新…';
+   await Promise.all([fetchCloudQueue(true),window.__NB_CLASSROOM_BRIDGE__?.refreshStatus?.(true)]);
+   msg.textContent='已更新为教室最新状态';
+  };
+ }
+
+ // --- Render Main Dialog: Tab 2 (Simple Preset Time Manager) ---
+ function collectPresetsFromDom(){
+  const t=currentTpl();
+  if(!t)return;
+  t.name=document.getElementById('nb-pr-name').value.trim()||'常用课间';
+  t.defaultDays=[...document.querySelectorAll('#nb-pr-days .nb-preset-day.on')].map(el=>Number(el.dataset.day)).sort();
+  t.applyMode=t.defaultDays.length?'weekly':'daily';
+  t.slots=[...document.querySelectorAll('#nb-pr-slots .nb-preset-row')].map((row,i)=>{
+   const prev=t.slots?.[i]||{};
+   return {
+    slotId:row.dataset.slotId||('slot_'+Date.now()+'_'+i),
+    label:row.querySelector('.pr-label').value.trim()||('课间'+(i+1)),
+    startTime:row.querySelector('.pr-start').value||'09:50',
+    endTime:row.querySelector('.pr-end').value||'10:00',
+    days:[...t.defaultDays],
+    misfirePolicy:prev.misfirePolicy||'skip',
+    autoLock:prev.autoLock===true,
+    defaultTitle:row.querySelector('.pr-label').value.trim()||prev.defaultTitle||'课间通知',
+    allowDeferTarget:prev.allowDeferTarget!==false
+   };
+  });
+  writeLocalTemplates(templates);
+ }
+
+ function renderPresetsTab(){
+  const sel=document.getElementById('nb-pr-select');
+  sel.replaceChildren();
+  for(const t of templates)sel.add(new Option(t.name,t.id));
+  const t=currentTpl();
+  if(!t)return;
+  sel.value=t.id;
+  document.getElementById('nb-pr-name').value=t.name||'';
+
+  const daysWrap=document.getElementById('nb-pr-days');
+  daysWrap.replaceChildren();
+  const activeDays=new Set(Array.isArray(t.defaultDays)?t.defaultDays:[1,2,3,4,5]);
+  for(let d=1;d<=7;d++){
+   const v=d%7;
+   const sp=document.createElement('span');
+   sp.className='nb-preset-day'+(activeDays.has(v)?' on':'');
+   sp.dataset.day=String(v);sp.textContent='周'+WEEK_LABELS[v];
+   sp.onclick=()=>{sp.classList.toggle('on');collectPresetsFromDom();};
+   daysWrap.append(sp);
+  }
+
+  const wrap=document.getElementById('nb-pr-slots');
+  wrap.replaceChildren();
+  (t.slots||[]).forEach((s,idx)=>{
+   const row=document.createElement('div');
+   row.className='nb-preset-row';
+   row.dataset.slotId=s.slotId||('slot_'+idx);
+   row.innerHTML=`
+    <input type="text" class="pr-label" placeholder="课间名字（如第2节课间）">
+    <input type="time" class="pr-start">
+    <input type="time" class="pr-end">
+    <button type="button" class="nb-btn-sm danger pr-del">删</button>
+   `;
+   row.querySelector('.pr-label').value=s.label||'';
+   row.querySelector('.pr-start').value=s.startTime||'09:50';
+   row.querySelector('.pr-end').value=s.endTime||'10:00';
+   row.querySelector('.pr-del').onclick=()=>{
+    collectPresetsFromDom();
+    if(t.slots.length<=1){alert('至少保留 1 个课间时间');return;}
+    t.slots.splice(idx,1);
+    writeLocalTemplates(templates);
+    renderPresetsTab();
+   };
+   wrap.append(row);
+  });
+ }
+
+ function switchModalTab(tab){
+  activeModalTab=tab;
+  mainDialog.querySelectorAll('.nb-sp-tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  document.getElementById('nb-sp-pane-plan').hidden=tab!=='plan';
+  document.getElementById('nb-sp-pane-presets').hidden=tab!=='presets';
+  if(tab==='plan')renderPlanTab();
+  else renderPresetsTab();
+ }
+
+ function openMainDialog(){
+  switchModalTab('plan');
+  mainDialog.showModal();
+  if(connection){
+   fetchCloudQueue(true);
+   fetchCloudTemplates(false);
+   window.__NB_CLASSROOM_BRIDGE__?.refreshStatus?.(false);
+  }
+ }
+
+ entryBtn.onclick=openMainDialog;
+ document.getElementById('nb-sp-close').onclick=()=>mainDialog.close();
+ mainDialog.querySelectorAll('.nb-sp-tab').forEach(b=>{b.onclick=()=>switchModalTab(b.dataset.tab);});
+
+ document.getElementById('nb-sp-batch-week').onclick=()=>{
+  const tpl=currentTpl();
+  const base=todayStr(),dow=weekdayOf(base),rem=dow===0?0:(5-dow);
+  const dates=[];for(let i=0;i<=Math.max(0,rem);i++)dates.push(addDaysStr(base,i));
+  const n=applyTemplateToDates(tpl,dates);
+  const msg=document.getElementById('nb-sp-plan-msg');
+  msg.className='nb-sp-msg';
+  msg.textContent=n?('已按「'+tpl.name+'」排好本周 '+n+' 个待写时间，点任意一条「去写内容」即可'):'本周工作日的时间已经都排好了';
+ };
+ document.getElementById('nb-sp-batch-next').onclick=()=>{
+  const tpl=currentTpl();
+  const base=todayStr(),dow=weekdayOf(base),toMon=dow===0?1:(8-dow);
+  const dates=[];for(let i=0;i<5;i++)dates.push(addDaysStr(base,toMon+i));
+  const n=applyTemplateToDates(tpl,dates);
+  const msg=document.getElementById('nb-sp-plan-msg');
+  msg.className='nb-sp-msg';
+  msg.textContent=n?('已排好下周一到周五共 '+n+' 个待写时间，空着不会发给教室，写哪条发哪条'):'下周一到周五的时间已经都排好了';
+ };
+
+ document.getElementById('nb-pr-select').onchange=e=>{collectPresetsFromDom();selectedTplId=e.target.value;renderPresetsTab();};
+ document.getElementById('nb-pr-new').onclick=()=>{
+  collectPresetsFromDom();
+  const id='tpl_'+Date.now().toString(36);
+  templates.push({
+   id,name:'新课间时间表',description:'',applyMode:'weekly',defaultDays:[1,2,3,4,5],
+   slots:[{slotId:'slot_1',label:'上午课间',startTime:'09:50',endTime:'10:00',days:[1,2,3,4,5],misfirePolicy:'skip',autoLock:false,defaultTitle:'课间通知',allowDeferTarget:true}]
+  });
+  selectedTplId=id;
+  writeLocalTemplates(templates);
+  renderPresetsTab();
+ };
+ document.getElementById('nb-pr-del').onclick=()=>{
+  if(templates.length<=1){alert('至少保留一套常用课间时间');return;}
+  const t=currentTpl();
+  if(!confirm('确定删除「'+t.name+'」吗？'))return;
+  templates=templates.filter(x=>x.id!==t.id);
+  selectedTplId=templates[0].id;
+  writeLocalTemplates(templates);
+  renderPresetsTab();
+ };
+ document.getElementById('nb-pr-add-slot').onclick=()=>{
+  collectPresetsFromDom();
+  const t=currentTpl();
+  const lastEnd=t.slots[t.slots.length-1]?.endTime||'14:50';
+  const start=lastEnd<'23:30'?addMinutesHHMM(lastEnd,10):'17:15';
+  t.slots.push({
+   slotId:'slot_'+Date.now().toString(36),label:'课间通知',startTime:start,endTime:addMinutesHHMM(start,10),
+   days:[...(t.defaultDays||[1,2,3,4,5])],misfirePolicy:'skip',autoLock:false,defaultTitle:'课间通知',allowDeferTarget:true
+  });
+  writeLocalTemplates(templates);
+  renderPresetsTab();
+ };
+ document.getElementById('nb-pr-reload').onclick=()=>fetchCloudTemplates(true);
+ document.getElementById('nb-pr-save').onclick=async()=>{
+  collectPresetsFromDom();
+  const msg=document.getElementById('nb-pr-msg');
+  if(!connection){msg.className='nb-sp-msg err';msg.textContent='先导入连接文件才能同步到手机，目前仅暂存在本机';return;}
+  for(const t of templates){
+   const bad=(t.slots||[]).find(s=>!s.startTime||!s.endTime||s.startTime>=s.endTime);
+   if(bad){msg.className='nb-sp-msg err';msg.textContent='「'+bad.label+'」的结束时间要晚于开始时间';return;}
+  }
+  msg.className='nb-sp-msg';msg.textContent='正在保存…';
+  try{
+   const res=await request('templates-save',{templates,expectedRevision:templatesRev});
+   templates=res.templates||templates;
+   templatesRev=res.revision||null;
+   templatesLoaded=true;
+   writeLocalTemplates(templates);
+   renderPresetsTab();
+   msg.textContent='✅ 已保存！电脑和手机以后都会共用这套时间';
+  }catch(err){
+   msg.className='nb-sp-msg err';msg.textContent='保存失败：'+err.message;
+  }
+ };
+
+ // --- Date & Status Watchers ---
+ setInterval(()=>{
+  if(typeof activeDate!=='undefined'&&activeDate!==lastObservedDate){
+   lastObservedDate=activeDate;
+   if(activeSlotId!==null){activeSlotId=null;}
+   renderChrome();
+  }
+ },200);
+
+ window.addEventListener('nb-classroom-status',()=>{
+  renderChrome();
+  if(mainDialog.open&&activeModalTab==='plan')renderPlanTab();
+ });
+
+ window.addEventListener('nb-main-published',async e=>{
+  if(e?.detail?.res?.pausedPlanCount>0){
+   await fetchCloudQueue(true);
+  }
+ });
+
+ window.__NB_PLAN_MODULE__={
+  getSlotsForDate,
+  getTemplates:()=>templates,
+  applyTemplateToDates,
+  switchToSlot,
+  fetchCloudQueue,
+  fetchCloudTemplates,
+  openMainDialog,
+  getActiveSlotId:()=>activeSlotId
+ };
+
+ renderChrome();
+ setTimeout(()=>{if(connection){fetchCloudQueue(true);fetchCloudTemplates(false);}},900);
+})();
+// END NOTICE PREPUBLISH PLAN V140
 
 </script>
 </body></html>
