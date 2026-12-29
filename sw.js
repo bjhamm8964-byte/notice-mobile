@@ -1,4 +1,4 @@
-const CACHE='notice-mobile-v141-20261227-iphone17pro';
+const CACHE='notice-mobile-v142-20261229-fallback';
 const FILES=['./index.html','./manifest.webmanifest','./icon.png'];
 const urls=FILES.map(name=>new URL(name,self.registration.scope).href);
 async function refresh(cache,url){

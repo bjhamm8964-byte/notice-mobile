@@ -800,7 +800,7 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  const fbDialog=document.createElement('dialog');
  fbDialog.id='nb-fb-dialog';
- fbDialog.innerHTML='<button id="nb-fb-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>📌 服务器专用兜底文字</h2><p class="hint">预先保存在服务器端，教室端有网时会自动缓存到本地。断网且无今日公告（或自习课未发新公告）时自动显示此内容。</p><label for="nb-fb-title">大屏标题（最多 60 字）</label><input id="nb-fb-title" type="text" maxlength="60" placeholder="例如：自习课纪律要求"><label for="nb-fb-content">兜底正文（每行一条，最多 2000 字）</label><textarea id="nb-fb-content" maxlength="2000" placeholder="例如：\n1. 保持教室安静，不随意交谈走动。\n2. 独立认真完成今日作业与复习任务。"></textarea><label class="nb-check"><input id="nb-fb-clock" type="checkbox" checked> <span>大屏右上角显示实时电子时钟</span></label><div id="nb-fb-msg" class="nb-msg" role="status"></div><div class="row"><button id="nb-fb-read" type="button">读取云端当前文字</button><button id="nb-fb-save" type="button" class="primary">保存到云端兜底缓存</button></div>';
+ fbDialog.innerHTML='<button id="nb-fb-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>📌 服务器专用兜底文字</h2><p class="hint">预先保存在服务器端，教室端有网时会自动缓存到本地。定时选择「公告板-兜底」后，即使当天已发公告，也会在该时段显示这里的文字。</p><label for="nb-fb-title">大屏标题（最多 60 字）</label><input id="nb-fb-title" type="text" maxlength="60" placeholder="例如：自习课纪律要求"><label for="nb-fb-content">兜底正文（每行一条，最多 2000 字）</label><textarea id="nb-fb-content" maxlength="2000" placeholder="例如：\n1. 保持教室安静，不随意交谈走动。\n2. 独立认真完成今日作业与复习任务。"></textarea><label class="nb-check"><input id="nb-fb-clock" type="checkbox" checked> <span>大屏右上角显示实时电子时钟</span></label><div id="nb-fb-msg" class="nb-msg" role="status"></div><div class="row"><button id="nb-fb-read" type="button">读取云端当前文字</button><button id="nb-fb-save" type="button" class="primary">保存到云端兜底缓存</button></div>';
  document.body.append(fbDialog);
 
  const crDialog=document.createElement('dialog');
@@ -894,6 +894,7 @@ for(const dialog of document.querySelectorAll('dialog')){
       <span id="nb-cfg-sync-chip" class="nb-chip">读取中</span>
      </div>
      <div id="nb-rule-list" class="nb-rule-list"></div>
+     <div id="nb-fallback-mode-tip" class="hint" hidden>「公告板-兜底」在该时段优先显示「兜底文字」，临时通知和预发布图片不会覆盖它。<span id="nb-fallback-version"></span></div>
      <div class="nb-actions-bar">
       <button id="nb-add-rule" type="button" class="nb-btn">＋ 添加时段</button>
      </div>
@@ -1320,11 +1321,30 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  // --- Tab 2: Remote Config & Maintenance ---
  let cfgDirty=false,editSeq=0;
+ // Both cloud functions preserve rule IDs but accept only notice/duty targets.
+ // Encode the content choice in a reserved prefix, leaving the window and lock protocol intact.
+ const fallbackPrefix='nbfb_';
+ function ruleId(id,mode){
+  const base=String(id||'').replace(/^(?:nbfb_)+/,'')||'rule_'+crypto.randomUUID();
+  return ((mode==='fallback'?fallbackPrefix:'')+base).slice(0,64);
+ }
+ function fallbackVersionTip(){
+  const version=latestStatus?.appVersion||'';
+  const [major,minor,patch]=version.replace(/^v/,'').split('.').map(Number);
+  if(major>1||major===1&&(minor>4||minor===4&&patch>=1))return '';
+  return (version?'当前教室端 '+version+'。':'未确认教室端版本。')+'需使用教室大屏助手 1.4.1 或以上版本。';
+ }
+ function updateFallbackTip(){
+  el('nb-fallback-version').textContent=fallbackVersionTip();
+  el('nb-fallback-mode-tip').hidden=![...document.querySelectorAll('#nb-rule-list .r-target')].some(s=>s.value==='fallback');
+ }
  function markEdit(){cfgDirty=true;editSeq++;}
  const cfgPane=el('nb-pane-config');
  cfgPane.addEventListener('input',markEdit);
  cfgPane.addEventListener('change',markEdit);
+ cfgPane.addEventListener('change',updateFallbackTip);
  function renderConfigTab(rebuild=false){
+  updateFallbackTip();
   const syncChip=el('nb-cfg-sync-chip');
   if(latestStatus){
    const st=evaluateCrState(latestStatus);
@@ -1350,7 +1370,7 @@ for(const dialog of document.querySelectorAll('dialog')){
     <div class="nb-rule-head">
      <input type="checkbox" class="r-en" title="启用">
      <input type="text" class="r-name" placeholder="时段名称">
-     <select class="r-target"><option value="notice">📋 公告板</option><option value="duty">🧹 值日表</option></select>
+     <select class="r-target" aria-label="定时展示内容"><option value="notice">📋 公告板</option><option value="fallback">公告板-兜底</option><option value="duty">🧹 值日表</option></select>
      <button type="button" class="nb-del-btn r-del">删</button>
     </div>
     <div class="nb-rule-time">
@@ -1361,7 +1381,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    `;
    div.querySelector('.r-en').checked=rule.enabled!==false;
    div.querySelector('.r-name').value=rule.name||'';
-   div.querySelector('.r-target').value=rule.target==='duty'?'duty':'notice';
+   div.querySelector('.r-target').value=rule.target==='duty'?'duty':String(rule.id||'').startsWith(fallbackPrefix)?'fallback':'notice';
    div.querySelector('.r-open').value=rule.openTime||'18:30';
    div.querySelector('.r-close').value=rule.closeTime||'21:00';
    div.querySelector('.r-lock').checked=rule.autoLock===true;
@@ -1382,6 +1402,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    };
    wrap.append(div);
   });
+  updateFallbackTip();
   el('nb-cfg-popup-notice').checked=remoteCfg.autoPopupOnNewNotice!==false;
   el('nb-cfg-popup-em').checked=remoteCfg.autoPopupOnEmergency!==false;
   el('nb-cfg-lock-popup').checked=remoteCfg.defaultLockOnPopup===true;
@@ -1397,10 +1418,10 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  function collectRulesFromDom(){
   return [...document.querySelectorAll('#nb-rule-list .nb-rule')].map((div,i)=>({
-   id:remoteCfg?.schedules?.[i]?.id||('rule_'+Date.now()+'_'+i),
+   id:ruleId(remoteCfg?.schedules?.[i]?.id,div.querySelector('.r-target').value),
    enabled:div.querySelector('.r-en').checked,
    name:div.querySelector('.r-name').value.trim()||'定时展示',
-   target:div.querySelector('.r-target').value,
+   target:div.querySelector('.r-target').value==='duty'?'duty':'notice',
    openTime:div.querySelector('.r-open').value,
    closeTime:div.querySelector('.r-close').value,
    days:[...div.querySelectorAll('.nb-day.on')].map(s=>Number(s.dataset.day)),
@@ -1464,9 +1485,12 @@ for(const dialog of document.querySelectorAll('dialog')){
    const res=await request('classroom-config-save',{expectedRevision:remoteCfgRev,config:next});
    remoteCfgRev=res.revision||null;
    if(start!==editSeq){el('nb-cfg-msg').textContent='上一版已下发，新修改尚未保存';return;}
+   if(next.schedules.some(r=>r.id.startsWith(fallbackPrefix)&&!res.config?.schedules?.some(saved=>saved.id===r.id&&saved.target==='notice')))
+    throw Error('云端未保留兜底时段，请核对设置');
    remoteCfg=res.config;cfgDirty=false;renderConfigTab(true);
-   el('nb-cfg-msg').textContent='✅ 已下发，教室端将在 15 秒内自动应用最新定时设置';
-   showBannerToast('✅ 教室设置已下发','教室端 15 秒内自动同步生效','ok',4500);
+   const warning=next.schedules.some(r=>r.enabled&&r.id.startsWith(fallbackPrefix))?fallbackVersionTip():'';
+   el('nb-cfg-msg').textContent='✅ 设置已下发。'+(warning||'教室端联网后自动同步。');
+   showBannerToast('✅ 教室设置已下发',warning||'教室端联网后自动同步',warning?'info':'ok',4500);
    setTimeout(()=>fetchCrStatus(false),4000);
    setTimeout(()=>fetchCrStatus(false),16000);
   }catch(err){
