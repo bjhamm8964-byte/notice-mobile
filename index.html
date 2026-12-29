@@ -273,8 +273,19 @@ let noticeArchiveDBPromise;
 function noticeArchiveDB(){return noticeArchiveDBPromise||(noticeArchiveDBPromise=new Promise((resolve,reject)=>{const r=indexedDB.open('notice-board-local-publications-v1',1);r.onupgradeneeded=()=>{r.result.createObjectStore('meta',{keyPath:'id'});r.result.createObjectStore('pictures');r.result.createObjectStore('settings')};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)}))}
 async function noticeArchivePut(record){
  const data=record.image.split(',')[1],bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0)),blob=new Blob([bytes],{type:'image/png'});
- const meta={id:record.id||crypto.randomUUID(),scope:record.scope,date:record.date,revision:record.revision,updated:record.updated||new Date().toISOString(),savedAt:new Date().toISOString(),bytes:blob.size,legacy:!!record.legacy};
+ const meta={id:record.id||crypto.randomUUID(),scope:record.scope,date:record.date,revision:record.revision,updated:record.updated||new Date().toISOString(),savedAt:new Date().toISOString(),bytes:blob.size,legacy:!!record.legacy,...(record.plan?{plan:record.plan}:{})};
  const database=await noticeArchiveDB();await new Promise((resolve,reject)=>{const t=database.transaction(['meta','pictures'],'readwrite');t.objectStore('meta').put(meta);t.objectStore('pictures').put(blob,meta.id);t.oncomplete=resolve;t.onerror=t.onabort=()=>reject(t.error||Error('本机存储不足'))});return meta;
+}
+async function noticeArchiveNote(id,note){
+ const database=await noticeArchiveDB();
+ await new Promise((resolve,reject)=>{
+  const t=database.transaction('meta','readwrite'),store=t.objectStore('meta'),r=store.get(id);
+  r.onsuccess=()=>{
+   if(!r.result||r.result.scope!==scope()){t.abort();return}
+   store.put({...r.result,note});
+  };
+  t.oncomplete=resolve;t.onerror=t.onabort=()=>reject(t.error||Error('记录已变化，请重新打开历史'));
+ });
 }
 async function noticeArchiveList(){const database=await noticeArchiveDB();return new Promise((resolve,reject)=>{const r=database.transaction('meta').objectStore('meta').getAll();r.onsuccess=()=>resolve(r.result.filter(m=>m.scope===scope()).sort((a,b)=>b.savedAt.localeCompare(a.savedAt)||b.id.localeCompare(a.id)));r.onerror=()=>reject(r.error)})}
 async function noticeArchivePicture(id){const database=await noticeArchiveDB();return new Promise((resolve,reject)=>{const r=database.transaction('pictures').objectStore('pictures').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -309,14 +320,66 @@ async function publishBoard(){
 }
 function noticeInstallLocalUI(){
  if(viewer)return;
- const css=document.createElement('style');css.textContent='#localArchiveDialog{width:min(94vw,900px);max-height:88dvh;overflow:auto}#localArchiveDialog .archiveBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}#archiveList{display:grid;gap:10px;margin:12px 0}.archiveRow{display:flex;align-items:center;gap:9px;border:1px solid #dce4dd;border-radius:8px;padding:10px;min-width:0}.archiveRow label{flex:1;min-width:0;overflow-wrap:anywhere;margin:0}.archiveRow input{width:auto!important}.archiveRow button{flex:none}#archivePicture{width:100%;max-height:55dvh;object-fit:contain;background:#eee}#archivePicture[hidden]{display:none}#archiveSummary,#archiveMessage{font-size:13px;line-height:1.6}#localArchiveDialog button{min-height:40px}';document.head.append(css);
+ const css=document.createElement('style');css.textContent='#localArchiveDialog{width:min(94vw,900px);max-height:88dvh;overflow:auto}#localArchiveDialog .archiveBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}#archiveList{display:grid;gap:10px;margin:12px 0}.archiveRow{display:flex;align-items:center;gap:9px;border:1px solid #dce4dd;border-radius:8px;padding:10px;min-width:0}.archiveRow label{flex:1;min-width:0;overflow-wrap:anywhere;margin:0}.archiveRow input{width:auto!important}.archiveRow button{flex:none}.archiveRow .archiveDetail{flex:1;min-width:0;overflow-wrap:anywhere}.archiveRow label{display:block;font-size:14px;line-height:1.55}.archiveRow .archivePlan{color:#0b6045;font-weight:700}.archiveRow .archiveMemo{font-size:14px;color:#4d665a;margin-top:4px;white-space:pre-wrap}.archiveRow .archiveActions{display:flex;gap:6px;flex-wrap:wrap}.archiveRow .archiveActions button{width:auto;padding:6px 10px}.archiveRow .archiveTime{font-size:12px;color:#53675e;margin-top:4px}@media(max-width:640px){.archiveRow{align-items:stretch;flex-direction:column}.archiveRow .archiveActions button{flex:1;padding:4px}}#archivePicture{width:100%;max-height:55dvh;object-fit:contain;background:#eee}#archivePicture[hidden]{display:none}#archiveSummary,#archiveMessage{font-size:13px;line-height:1.6}#localArchiveDialog button{min-height:40px}';document.head.append(css);
  const target=$('menuDialog')?.querySelector('.menuActions')||$('export').parentElement;
  for(const [id,label] of [['clearBoard','清空当前画布'],['localArchive','本机发布历史']]){const b=document.createElement('button');b.id=id;b.textContent=label;target.append(b)}
- const dialog=document.createElement('dialog');dialog.id='localArchiveDialog';dialog.innerHTML='<div class="archiveBar"><h2 style="flex:1;margin:0">本机发布历史</h2><button id="archiveClose">关闭</button></div><p id="archiveSummary"></p><p>只保存在当前设备和浏览器中；不自动清理，不上传云端。清除浏览器数据会丢失记录，重要画面请导出保存。</p><div class="archiveBar"><label>公告日期 <input id="archiveDate" type="date"></label><button id="archiveAllDates">全部日期</button><button id="archiveSelectAll">全选当前列表</button><button id="archiveDelete">删除所选</button></div><p id="archiveMessage" role="status"></p><img id="archivePicture" alt="本机历史公告预览" hidden><div id="archiveList"></div>';document.body.append(dialog);
+ const dialog=document.createElement('dialog');dialog.id='localArchiveDialog';dialog.innerHTML='<div class="archiveBar"><h2 style="flex:1;margin:0">本机发布历史</h2><button id="archiveClose">关闭</button></div><p id="archiveSummary"></p><p>主公告、定时公告的历史图片和备注仅保存在当前浏览器。清除浏览器数据会丢失记录，重要画面请导出保存。</p><div class="archiveBar"><label>公告日期 <input id="archiveDate" type="date"></label><button id="archiveAllDates">全部日期</button><button id="archiveSelectAll">全选当前列表</button><button id="archiveDelete">删除所选</button></div><p id="archiveMessage" role="status"></p><img id="archivePicture" alt="本机历史公告预览" hidden><div id="archiveList"></div>';document.body.append(dialog);
  let rows=[],previewURL=null;
  function releasePreview(){if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;$('archivePicture').hidden=true;$('archivePicture').removeAttribute('src')}
- async function picture(row,exporting=false){try{const blob=await noticeArchivePicture(row.id);if(!blob)throw Error('本机画面不存在');if(exporting){download('公告板_'+row.date+'_'+row.savedAt.replace(/[:.]/g,'-')+'.png',blob,'image/png');return}releasePreview();previewURL=URL.createObjectURL(blob);$('archivePicture').src=previewURL;$('archivePicture').hidden=false;$('archiveMessage').textContent='正在查看：'+row.date+' · '+new Date(row.updated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});$('archivePicture').scrollIntoView({block:'nearest'})}catch(e){$('archiveMessage').textContent=e.message}}
- async function render(){rows=await noticeArchiveList();const filtered=rows.filter(r=>!$('archiveDate').value||r.date===$('archiveDate').value);$('archiveSummary').textContent='共 '+rows.length+' 份 · 占用约 '+noticeMB(rows.reduce((n,r)=>n+r.bytes,0))+' · 当前显示 '+filtered.length+' 份';$('archiveList').replaceChildren();if(!filtered.length)$('archiveList').textContent='暂无记录。新版启用后，每次成功发布都会在此保存一份。';for(const row of filtered){const div=document.createElement('div');div.className='archiveRow';const box=document.createElement('input');box.type='checkbox';box.value=row.id;box.setAttribute('aria-label','选择 '+row.date+' '+row.updated);const label=document.createElement('label');label.append(box,document.createTextNode(' '+row.date+' · '+new Date(row.updated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+(row.legacy?'（旧缓存）':'')+' · '+noticeMB(row.bytes)));const view=document.createElement('button');view.textContent='查看';view.onclick=()=>picture(row);const exp=document.createElement('button');exp.textContent='导出';exp.onclick=()=>picture(row,true);div.append(label,view,exp);$('archiveList').append(div)}}
+ async function picture(row,exporting=false){try{const blob=await noticeArchivePicture(row.id);if(!blob)throw Error('本机画面不存在');if(exporting){download((row.plan?'定时公告_'+row.plan.start.replace(':','')+'_':'公告板_')+row.date+'_'+row.savedAt.replace(/[:.]/g,'-')+'.png',blob,'image/png');return}releasePreview();previewURL=URL.createObjectURL(blob);$('archivePicture').src=previewURL;$('archivePicture').hidden=false;$('archiveMessage').textContent='正在查看 '+archiveTitle(row)+(row.note?' · '+row.note:'');$('archivePicture').scrollIntoView({block:'nearest'})}catch(e){$('archiveMessage').textContent=e.message}}
+ function archiveTitle(row){
+  const plan=row.plan;
+  return row.date+' · '+(plan?'定时公告 '+plan.start+'–'+plan.end+' · '+plan.label:row.legacy?'旧缓存':'主公告');
+ }
+ async function render(){
+  rows=await noticeArchiveList();
+  const filtered=rows.filter(r=>!$('archiveDate').value||r.date===$('archiveDate').value);
+  $('archiveSummary').textContent='共 '+rows.length+' 份 · 占用约 '+noticeMB(rows.reduce((n,r)=>n+r.bytes,0))+' · 当前显示 '+filtered.length+' 份';
+  const list=$('archiveList');list.replaceChildren();
+  if(!filtered.length)list.textContent='暂无记录。主公告发布或定时公告保存成功后，会在这里留一份。';
+  for(const row of filtered){
+   const div=document.createElement('div');div.className='archiveRow';
+   const detail=document.createElement('div');detail.className='archiveDetail';
+   const box=document.createElement('input');box.type='checkbox';box.value=row.id;
+   box.setAttribute('aria-label','选择 '+archiveTitle(row)+' '+row.updated);
+   const label=document.createElement('label');if(row.plan)label.className='archivePlan';
+   label.append(box,document.createTextNode(' '+archiveTitle(row)));
+   const time=document.createElement('div');time.className='archiveTime';
+   time.textContent=(row.plan?'保存于 ':'发布于 ')+new Date(row.updated).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' · '+noticeMB(row.bytes);
+   const memo=document.createElement('div');memo.className='archiveMemo';
+   const actions=document.createElement('div');actions.className='archiveActions';
+   const view=document.createElement('button');view.textContent='查看';view.onclick=()=>picture(row);
+   const exp=document.createElement('button');exp.textContent='导出';exp.onclick=()=>picture(row,true);
+   const edit=document.createElement('button');
+   const paintNote=()=>{
+    memo.hidden=!row.note;memo.textContent=row.note?'备注 · '+row.note:'';
+    edit.textContent=row.note?'改备注':'备注';
+   };
+   paintNote();
+   edit.onclick=()=>{
+    const entry=document.createElement('textarea');
+    entry.setAttribute('aria-label','本机备注');entry.maxLength=120;entry.rows=2;
+    entry.style.cssText='box-sizing:border-box;width:100%;min-height:66px;margin:6px 0;resize:vertical;font-size:16px';
+    entry.placeholder='仅保存在本机，不会发到教室（最多 120 字）';
+    entry.value=row.note||'';
+    const save=document.createElement('button'),cancel=document.createElement('button');
+    save.textContent='保存备注';cancel.textContent='取消';
+    const closeEditor=()=>{entry.remove();actions.replaceChildren(view,exp,edit);paintNote()};
+    cancel.onclick=closeEditor;
+    save.onclick=async()=>{
+     const note=entry.value.trim();
+     entry.disabled=save.disabled=cancel.disabled=true;
+     try{
+      await noticeArchiveNote(row.id,note);row.note=note;closeEditor();
+      $('archiveMessage').textContent=note?'本机备注已保存':'本机备注已清除';
+     }catch(err){$('archiveMessage').textContent='备注保存失败 · '+err.message}
+     finally{entry.disabled=save.disabled=cancel.disabled=false}
+    };
+    memo.hidden=true;detail.append(entry);actions.replaceChildren(save,cancel);entry.focus();
+   };
+   actions.append(view,exp,edit);detail.append(label,memo,time);div.append(detail,actions);list.append(div);
+  }
+ }
  $('clearBoard').onclick=()=>{if(noticeBusy())return;if(typeof finishEditor==='function')finishEditor();checkpoint();draft={bg:draft.bg,items:[]};selected=null;images.clear();controls();save();$('menuDialog')?.close();say('当前画布已清空，可撤销；点击发布后教室端才会清空')};
  $('localArchive').onclick=async()=>{if(noticeBusy())return;$('menuDialog')?.close();dialog.showModal();releasePreview();$('archiveMessage').textContent='正在读取本机记录…';try{await noticeArchiveMigrate();await render();$('archiveMessage').textContent='删除只影响本机历史，不影响当前草稿和云端公告。'}catch(e){$('archiveMessage').textContent='读取失败：'+e.message}};
  $('archiveDate').onchange=()=>render().catch(e=>$('archiveMessage').textContent=e.message);$('archiveAllDates').onclick=()=>{$('archiveDate').value='';$('archiveDate').onchange()};$('archiveSelectAll').onclick=()=>{const boxes=[...$('archiveList').querySelectorAll('input')],all=boxes.every(b=>b.checked);boxes.forEach(b=>b.checked=!all)};
@@ -800,7 +863,7 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  const fbDialog=document.createElement('dialog');
  fbDialog.id='nb-fb-dialog';
- fbDialog.innerHTML='<button id="nb-fb-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>📌 服务器专用兜底文字</h2><p class="hint">预先保存在服务器端，教室端有网时会自动缓存到本地。定时选择「公告板-兜底」后，即使当天已发公告，也会在该时段显示这里的文字。</p><label for="nb-fb-title">大屏标题（最多 60 字）</label><input id="nb-fb-title" type="text" maxlength="60" placeholder="例如：自习课纪律要求"><label for="nb-fb-content">兜底正文（每行一条，最多 2000 字）</label><textarea id="nb-fb-content" maxlength="2000" placeholder="例如：\n1. 保持教室安静，不随意交谈走动。\n2. 独立认真完成今日作业与复习任务。"></textarea><label class="nb-check"><input id="nb-fb-clock" type="checkbox" checked> <span>大屏右上角显示实时电子时钟</span></label><div id="nb-fb-msg" class="nb-msg" role="status"></div><div class="row"><button id="nb-fb-read" type="button">读取云端当前文字</button><button id="nb-fb-save" type="button" class="primary">保存到云端兜底缓存</button></div>';
+ fbDialog.innerHTML='<button id="nb-fb-close" class="nb-x" type="button" aria-label="关闭">×</button><h2>📌 服务器专用兜底文字</h2><p class="hint">预先保存在服务器端，教室端有网时会自动缓存到本地。启用普通兜底后，当没有可展示的定时公告和今日主公告时，大屏会显示这里的文字。</p><label for="nb-fb-title">大屏标题（最多 60 字）</label><input id="nb-fb-title" type="text" maxlength="60" placeholder="例如：自习课纪律要求"><label for="nb-fb-content">兜底正文（每行一条，最多 2000 字）</label><textarea id="nb-fb-content" maxlength="2000" placeholder="例如：\n1. 保持教室安静，不随意交谈走动。\n2. 独立认真完成今日作业与复习任务。"></textarea><label class="nb-check"><input id="nb-fb-clock" type="checkbox" checked> <span>大屏右上角显示实时电子时钟</span></label><div id="nb-fb-msg" class="nb-msg" role="status"></div><div class="row"><button id="nb-fb-read" type="button">读取云端当前文字</button><button id="nb-fb-save" type="button" class="primary">保存到云端兜底缓存</button></div>';
  document.body.append(fbDialog);
 
  const crDialog=document.createElement('dialog');
@@ -894,7 +957,6 @@ for(const dialog of document.querySelectorAll('dialog')){
       <span id="nb-cfg-sync-chip" class="nb-chip">读取中</span>
      </div>
      <div id="nb-rule-list" class="nb-rule-list"></div>
-     <div id="nb-fallback-mode-tip" class="hint" hidden>「公告板-兜底」在该时段优先显示「兜底文字」，临时通知和预发布图片不会覆盖它。<span id="nb-fallback-version"></span></div>
      <div class="nb-actions-bar">
       <button id="nb-add-rule" type="button" class="nb-btn">＋ 添加时段</button>
      </div>
@@ -1127,7 +1189,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(localPublishedRev&&localPublishedDate===targetDate&&(status?.latest?.noticeRevision===localPublishedRev||status?.displayedNoticeRevision===localPublishedRev)){
    localPublishedRev=null;localPublishedDate=null;
   }
-  const targetNoticeRev=(localPublishedRev&&localPublishedDate===targetDate)?localPublishedRev:(status?.latest?.noticeRevision||localTodayRev||null);
+  const targetNoticeRev=(localPublishedRev&&localPublishedDate===targetDate)?localPublishedRev:(status?.latest&&Object.hasOwn(status.latest,'noticeRevision')?status.latest.noticeRevision:localTodayRev||null);
   const noticeShown=!targetNoticeRev || (status.displayedNoticeDate===targetDate&&status.displayedNoticeRevision===targetNoticeRev);
   const latest=status?.latest||null;
   const dutyShown=!(latest?.dutyRevision) || (status.displayedDutyDate===latest.date&&status.displayedDutyRevision===latest.dutyRevision);
@@ -1323,28 +1385,15 @@ for(const dialog of document.querySelectorAll('dialog')){
  let cfgDirty=false,editSeq=0;
  // Both cloud functions preserve rule IDs but accept only notice/duty targets.
  // Encode the content choice in a reserved prefix, leaving the window and lock protocol intact.
- const fallbackPrefix='nbfb_';
- function ruleId(id,mode){
-  const base=String(id||'').replace(/^(?:nbfb_)+/,'')||'rule_'+crypto.randomUUID();
-  return ((mode==='fallback'?fallbackPrefix:'')+base).slice(0,64);
- }
- function fallbackVersionTip(){
-  const version=latestStatus?.appVersion||'';
-  const [major,minor,patch]=version.replace(/^v/,'').split('.').map(Number);
-  if(major>1||major===1&&(minor>4||minor===4&&patch>=1))return '';
-  return (version?'当前教室端 '+version+'。':'未确认教室端版本。')+'需使用教室大屏助手 1.4.1 或以上版本。';
- }
- function updateFallbackTip(){
-  el('nb-fallback-version').textContent=fallbackVersionTip();
-  el('nb-fallback-mode-tip').hidden=![...document.querySelectorAll('#nb-rule-list .r-target')].some(s=>s.value==='fallback');
+ // Normalize legacy IDs when the teacher next saves. The timer only opens a window.
+ function ruleId(id){
+  return String(id||'').replace(/^(?:nbfb_)+/,'')||'rule_'+crypto.randomUUID();
  }
  function markEdit(){cfgDirty=true;editSeq++;}
  const cfgPane=el('nb-pane-config');
  cfgPane.addEventListener('input',markEdit);
  cfgPane.addEventListener('change',markEdit);
- cfgPane.addEventListener('change',updateFallbackTip);
  function renderConfigTab(rebuild=false){
-  updateFallbackTip();
   const syncChip=el('nb-cfg-sync-chip');
   if(latestStatus){
    const st=evaluateCrState(latestStatus);
@@ -1370,7 +1419,7 @@ for(const dialog of document.querySelectorAll('dialog')){
     <div class="nb-rule-head">
      <input type="checkbox" class="r-en" title="启用">
      <input type="text" class="r-name" placeholder="时段名称">
-     <select class="r-target" aria-label="定时展示内容"><option value="notice">📋 公告板</option><option value="fallback">公告板-兜底</option><option value="duty">🧹 值日表</option></select>
+     <select class="r-target" aria-label="定时展示内容"><option value="notice">📋 公告板</option><option value="duty">🧹 值日表</option></select>
      <button type="button" class="nb-del-btn r-del">删</button>
     </div>
     <div class="nb-rule-time">
@@ -1381,7 +1430,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    `;
    div.querySelector('.r-en').checked=rule.enabled!==false;
    div.querySelector('.r-name').value=rule.name||'';
-   div.querySelector('.r-target').value=rule.target==='duty'?'duty':String(rule.id||'').startsWith(fallbackPrefix)?'fallback':'notice';
+   div.querySelector('.r-target').value=rule.target==='duty'?'duty':'notice';
    div.querySelector('.r-open').value=rule.openTime||'18:30';
    div.querySelector('.r-close').value=rule.closeTime||'21:00';
    div.querySelector('.r-lock').checked=rule.autoLock===true;
@@ -1402,7 +1451,6 @@ for(const dialog of document.querySelectorAll('dialog')){
    };
    wrap.append(div);
   });
-  updateFallbackTip();
   el('nb-cfg-popup-notice').checked=remoteCfg.autoPopupOnNewNotice!==false;
   el('nb-cfg-popup-em').checked=remoteCfg.autoPopupOnEmergency!==false;
   el('nb-cfg-lock-popup').checked=remoteCfg.defaultLockOnPopup===true;
@@ -1418,7 +1466,7 @@ for(const dialog of document.querySelectorAll('dialog')){
 
  function collectRulesFromDom(){
   return [...document.querySelectorAll('#nb-rule-list .nb-rule')].map((div,i)=>({
-   id:ruleId(remoteCfg?.schedules?.[i]?.id,div.querySelector('.r-target').value),
+   id:ruleId(remoteCfg?.schedules?.[i]?.id),
    enabled:div.querySelector('.r-en').checked,
    name:div.querySelector('.r-name').value.trim()||'定时展示',
    target:div.querySelector('.r-target').value==='duty'?'duty':'notice',
@@ -1485,12 +1533,9 @@ for(const dialog of document.querySelectorAll('dialog')){
    const res=await request('classroom-config-save',{expectedRevision:remoteCfgRev,config:next});
    remoteCfgRev=res.revision||null;
    if(start!==editSeq){el('nb-cfg-msg').textContent='上一版已下发，新修改尚未保存';return;}
-   if(next.schedules.some(r=>r.id.startsWith(fallbackPrefix)&&!res.config?.schedules?.some(saved=>saved.id===r.id&&saved.target==='notice')))
-    throw Error('云端未保留兜底时段，请核对设置');
    remoteCfg=res.config;cfgDirty=false;renderConfigTab(true);
-   const warning=next.schedules.some(r=>r.enabled&&r.id.startsWith(fallbackPrefix))?fallbackVersionTip():'';
-   el('nb-cfg-msg').textContent='✅ 设置已下发。'+(warning||'教室端联网后自动同步。');
-   showBannerToast('✅ 教室设置已下发',warning||'教室端联网后自动同步',warning?'info':'ok',4500);
+   el('nb-cfg-msg').textContent='✅ 设置已下发。教室端联网后自动同步。';
+   showBannerToast('✅ 教室设置已下发','教室端联网后自动同步','ok',4500);
    setTimeout(()=>fetchCrStatus(false),4000);
    setTimeout(()=>fetchCrStatus(false),16000);
   }catch(err){
@@ -1806,6 +1851,119 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(!confirm('确认远程退出教室大屏程序？退出后在下次手动打开或重启电脑前不会自动拉起。'))return;
   sendCommand('system','quit','远程退出教室程序');
  };
+
+ // Temporary main notice control. Window visibility never determines publication state.
+ const tempButton=el('preview'),previewSelected=tempButton.onclick;
+ const control=document.createElement('dialog');
+ control.id='nb-main-control';
+ control.innerHTML='<div class="nc-head"><b>今日临时公告</b><button type="button" aria-label="关闭" id="nc-close">×</button></div><p id="nc-state" role="status"></p><img id="nc-image" alt="服务器保存的临时公告" hidden><p id="nc-room"></p><p id="nc-tip"></p><div class="nc-actions"><button id="nc-view">所选日期预览</button><button id="nc-read">刷新</button><button id="nc-switch" disabled>结束通知</button></div>';
+ document.body.append(control);
+ const ncStyle=document.createElement('style');
+ ncStyle.textContent=`
+ #preview{position:relative;overflow:visible}
+ #preview[data-flag]::after{content:attr(data-flag);position:absolute;right:-4px;top:-6px;display:grid;place-items:center;background:#d32f36;color:white;font:bold 12px/1 system-ui;border-radius:50%;width:17px;height:17px;border:2px solid white}
+ #preview[data-flag="?"]::after{background:#a76607}
+ #nb-main-control{box-sizing:border-box;width:min(660px,94vw);max-height:90dvh;padding:18px;border:1px solid #dbe8df;border-radius:18px;background:white;color:#17382e;overflow:auto}
+ #nb-main-control::backdrop{background:#102f2859}
+ #nb-main-control .nc-head,#nb-main-control .nc-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+ #nb-main-control button{width:auto;min-height:36px;border:1px solid #c9dbd0;background:white;color:#174b3a;border-radius:10px;font-size:14px;padding:7px 10px;margin:0}
+ #nb-main-control #nc-switch{background:#a73929;color:white;border:0}
+ #nb-main-control #nc-switch[data-open]{background:#146c50}
+ #nb-main-control button:disabled{opacity:.45}
+ #nc-image{width:100%;border-radius:9px;max-height:48vh;object-fit:contain;background:#f3f6f4}
+ #nc-state{padding:10px 12px;background:#eef5f0;border-radius:9px;font-weight:700}
+ #nc-room,#nc-tip{font-size:14px;line-height:1.5;color:#526c63}
+ `;
+ document.head.append(ncStyle);
+ tempButton.textContent='临时公告';
+ const toggleMain=el('nc-switch'),ncImage=el('nc-image');
+ let mainSnapshot=null,mainSeq=0,switchBusy=false;
+ function badge(d){
+  if(!d||d.active)tempButton.dataset.flag=d?'!':'?';else delete tempButton.dataset.flag;
+  if(el('dateMenu')){
+   const dot=el('dateMenu').querySelector('.nc-dot')||document.createElement('span');
+   dot.className='nc-dot';dot.textContent=d?.active?' 🔴':'';
+   dot.setAttribute('aria-hidden','true');el('dateMenu').append(dot);
+  }
+  tempButton.title=!d?'云端状态待确认':d.active?'临时公告生效中':d.found?'临时公告已结束':'今日未发布';
+  tempButton.setAttribute('aria-label','临时公告，'+tempButton.title);
+ }
+ function paintRoom(d){
+  const st=latestStatus;
+  const last=st?.lastSeenAt?'教室上次回报（'+fmtTimeSec(st.lastSeenAt)+'）':'教室状态待确认';
+  el('nc-room').textContent=!st||evaluateCrState(st).isOffline?'教室离线或状态待确认，联网后同步':
+   d.active&&st.foregroundState==='notice'&&!st.displayedNoticeSlotId&&st.displayedNoticeRevision===d.revision&&st.displayedNoticeDate===d.date?last+' · 本条公告在前台':
+   st.cachedDate!==d.date?last+' · 尚未确认今日缓存':
+   d.active?last+(st.cachedNoticeRevision===d.revision?' · 已缓存，未确认在前台展示':' · 等待同步本条公告'):
+   st.cachedNoticeRevision?last+' · 仍有旧缓存，等待同步':last+' · 无今日临时公告缓存';
+ }
+ function paintMain(d){
+  const time=t=>new Date(t).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit'});
+  badge(d);
+  el('nc-state').textContent=!d.found?'今日尚未发布临时公告':d.active?'🔴 生效中 · '+time(d.updated)+' 发布':'已结束 · '+time(d.endedAt);
+  paintRoom(d);
+  el('nc-tip').textContent=!d.found?'请在普通编辑模式发布。':d.active?'结束后保留原图和草稿，不关闭窗口，不恢复已暂停的定时计划。':'重新开启会再次推送上图，并暂停今天此前安排的定时计划。';
+  toggleMain.disabled=!d.found||switchBusy||!d.image;
+  toggleMain.textContent=d.found&&!d.active?'重新开启':'结束通知';
+  toggleMain.toggleAttribute('data-open',d.found&&!d.active);
+  ncImage.hidden=!d.image;
+  if(d.image)ncImage.src=d.image;else ncImage.removeAttribute('src');
+ }
+ async function readMain(){
+  if(switchBusy||document.hidden)return;
+  const seq=++mainSeq,date=chinaToday(),source=connection,preview=control.open;
+  if(preview){
+   mainSnapshot=null;toggleMain.disabled=true;ncImage.hidden=true;
+   el('nc-state').textContent='正在核对云端…';el('nc-tip').textContent=el('nc-room').textContent='';
+  }
+  try{
+   if(!source)throw Error('请先连接公告服务器');
+   const d=await request('main-status',{date,preview,withDates:false});
+   if(seq!==mainSeq||date!==chinaToday()||connection!==source)return;
+   if(typeof d.active!=='boolean'||d.date!==date)throw Error('请更新公告云函数');
+   badge(d);
+   if(preview&&control.open){mainSnapshot={d,source};paintMain(d);}
+  }catch(err){
+   if(seq!==mainSeq)return;
+   badge(null);mainSnapshot=null;
+   if(preview)el('nc-state').textContent='状态待确认 · '+(err.status===400?'云端暂不支持开关，可使用日期预览':err.message);
+  }
+ }
+ tempButton.onclick=()=>{
+  el('menuDialog')?.close();
+  control.showModal();readMain();fetchCrStatus(false);
+ };
+ window.addEventListener('nb-classroom-status',()=>{
+  if(control.open&&mainSnapshot&&!switchBusy)paintRoom(mainSnapshot.d);
+ });
+ el('nc-close').onclick=()=>control.close();
+ el('nc-view').onclick=()=>{control.close();previewSelected.call(tempButton);};
+ el('nc-read').onclick=()=>{readMain();fetchCrStatus(false);};
+ toggleMain.onclick=async()=>{
+  if(switchBusy||!mainSnapshot)return;
+  const {source,d}=mainSnapshot;
+  if(source!==connection||d.date!==chinaToday()||pending)return readMain();
+  if(!confirm(d.active?'结束这条临时公告？已暂停的定时计划不会恢复。':'重新推送这条公告，并暂停今日此前的定时计划？'))return;
+  ++mainSeq;switchBusy=true;toggleMain.disabled=true;el('nc-state').textContent='正在提交…';
+  try{
+   const result=await request('main-switch',{date:d.date,expected:d.revision,active:!d.active,withDates:false});
+   if(connection!==source||d.date!==chinaToday())return;
+   if(revisions.get(d.date)===d.revision)revisions.set(d.date,result.revision);
+   localPublishedRev=result.active?result.revision:null;localPublishedDate=d.date;
+   if(result.active)window.dispatchEvent(new CustomEvent('nb-main-published',{detail:{date:d.date,res:result}}));
+   showBannerToast(result.active?'已重新开启':'云端已结束','教室联网后同步，已暂停的计划不会自动恢复','ok',4000);
+  }catch(err){showBannerToast('正在重新核对状态',err.message,'info',4500);}
+  finally{switchBusy=false;readMain();fetchCrStatus(false);}
+ };
+ badge(null);
+ window.addEventListener('nb-main-published',()=>readMain());
+ window.addEventListener('focus',()=>{if(!control.open)readMain();});
+ window.addEventListener('online',()=>readMain());
+ window.addEventListener('offline',()=>{++mainSeq;mainSnapshot=null;badge(null);toggleMain.disabled=true;el('nc-state').textContent='网络已断开，云端状态待确认';});
+ el('connectionFile')?.addEventListener('change',()=>setTimeout(readMain,1500));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)readMain();});
+ setTimeout(readMain,800);
+ setInterval(()=>{if(connection&&!control.open)readMain();},90000);
 
  const triggerNoticeAuto=(force=false)=>{
   if(document.hidden||!connection)return;
@@ -2493,6 +2651,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    draw(false);
    const image=canvas.toDataURL('image/png');
    draw();
+   const publicationScope=scope();
    const res=await request('queue-save',{
     slot:{
      id:cur.id,
@@ -2510,6 +2669,14 @@ for(const dialog of document.querySelectorAll('dialog')){
     image,
     ...(cur.source==='cloud'&&cur.revision?{expectedItemRevision:cur.revision}:{})
    });
+   if(!res.item?.revision)throw Error('没有收到保存回执，请刷新定时列表核对');
+   const item=res.item;
+   let archived=false;
+   try{
+    await noticeArchivePut({scope:publicationScope,date:item.date,image,revision:item.revision,updated:item.updatedAt,
+     plan:{slotId:item.id,label:item.label,start:item.startTime,end:item.endTime}});
+    archived=true;
+   }catch{}
    if(res.item){
     const idx=cloudQueue.findIndex(i=>i.id===res.item.id);
     if(idx>=0)cloudQueue[idx]=res.item;
@@ -2520,8 +2687,9 @@ for(const dialog of document.querySelectorAll('dialog')){
    }
    dirty=false;
    renderChrome();
-   if(typeof say==='function')say('✅ 已保存定时公告（'+start+'–'+end+'），教室有网就会提前下载好');
-   toast('✅ 定时公告已存好',cur.label+'（'+start+'–'+end+'），等教室联网自动下载到硬盘','ok',5500);
+   const feedback=archived?'本机历史已保存，教室联网后自动下载':'云端已保存，本机历史保存失败，请导出图片备份';
+   if(typeof say==='function')say('已保存定时公告（'+start+'–'+end+'） · '+feedback);
+   toast(archived?'✅ 定时公告已存好':'本机历史保存失败',item.label+'（'+start+'–'+end+'） · '+feedback,archived?'ok':'danger',5500);
    for(const ms of [3500,10000,25000]){
     setTimeout(()=>{window.__NB_CLASSROOM_BRIDGE__?.refreshStatus?.(false);},ms);
    }
