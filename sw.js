@@ -1,4 +1,4 @@
-const CACHE='notice-mobile-v144-20261229-plan-history';
+const CACHE='notice-mobile-v150-teacher-sync-1231';
 const FILES=['./index.html','./manifest.webmanifest','./icon.png'];
 const urls=FILES.map(name=>new URL(name,self.registration.scope).href);
 async function refresh(cache,url){

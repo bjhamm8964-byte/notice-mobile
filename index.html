@@ -231,7 +231,7 @@ $('exportEditConnection').onclick=()=>{if(!connection){say('请先导入编辑�
 
 $('connectionFile').onchange=async e=>{const button=$('closeConnection');try{const f=e.target.files[0];if(!f)return;if(f.size>10000)throw Error('连接文件过大');const raw=JSON.parse(await f.text());if(!viewer&&raw.role==='receiver'){validateConnection(raw,'view');receiverConnection=raw;localStorage.setItem('notice-receiver-export',JSON.stringify(raw));$('connectMessage').textContent='只读连接已保存，可下载或本机预览；编辑连接保持不变。';return}const c=validateConnection(raw,viewer?'view':'edit');button.disabled=true;const previous=connection;connection=c;try{const result=await request('test');if(result.access!==c.role)throw Error('连接角色不匹配')}catch(err){connection=previous;throw err}serverBase=c.url;persistConnection();revision=null;revisions.clear();$('connectionDialog').close();await changeDate(activeDate,false,false);await refreshDates()}catch(e){$('connectMessage').textContent=e.message}finally{button.disabled=false;e.target.value=''}};
 async function refreshDates(){let local=[];try{local=await cachedDates();const index=await cacheGet('index');if(index?.dates)cloudDates=index.dates}catch{}renderDates(local)}
-async function loadEditorDay(generation){const date=activeDate;let saved;try{saved=await cacheGet('draft|'+date)}catch{}if(generation!==dateGeneration)return;revisions.delete(date);if(saved&&validDraft(saved.draft)){if(saved.baseRevision)revisions.set(date,saved.baseRevision);draft=saved.draft;dirty=true;say(date+' · 已读取本机草稿')}else{draft=blank(date);dirty=false;say(date+' · 尚无本机草稿')}selected=null;history=[];images.clear();await loadImages();if(generation!==dateGeneration)return;controls();$('saved').textContent=date+' 草稿';if(!connection)return;try{const before=JSON.stringify(draft),origin=connection;const d=await request('draft',{date});if(generation!==dateGeneration||origin!==connection||pending||JSON.stringify(draft)!==before)return;if(!saved&&d.found&&validDraft(d.draft)){const signature=JSON.stringify(draft);const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);if(generation!==dateGeneration||JSON.stringify(draft)!==signature)return;revisions.set(date,d.revision);draft=next;images=prepared;controls();await cachePut('draft|'+date,{date,draft:structuredClone(draft)});say(date+' · 已恢复该日云端公告，可继续编辑'+detail)}else if(!d.found)say(date+' · 此日尚未发布，发布后单独归档');else if(revisions.get(date)!==d.revision)say(date+' · 本机草稿与云端版本不同，请先备份并读取云端草稿');else say(date+' · 草稿可编辑；点击「预览已发布」查看当日发布记录')}catch(e){if(generation===dateGeneration)say(date+' · 使用本机草稿；'+e.message)}}
+async function loadEditorDay(generation){const date=activeDate;let saved;try{saved=await cacheGet('draft|'+date)}catch{}if(generation!==dateGeneration)return;revisions.delete(date);if(saved&&validDraft(saved.draft)){if(saved.baseRevision)revisions.set(date,saved.baseRevision);draft=saved.draft;dirty=true;say(date+' · 已读取本机草稿')}else{draft=blank(date);dirty=false;say(date+' · 尚无本机草稿')}selected=null;history=[];images.clear();await loadImages();if(generation!==dateGeneration)return;controls();$('saved').textContent=date+' 草稿';if(!connection)return;try{const before=JSON.stringify(draft),origin=connection;const d=await request('draft',{date});if(window.NoticeWorkspace?.inSlot()||generation!==dateGeneration||origin!==connection||pending||JSON.stringify(draft)!==before)return;if(!saved&&d.found&&validDraft(d.draft)){const signature=JSON.stringify(draft);const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);if(window.NoticeWorkspace?.inSlot()||generation!==dateGeneration||JSON.stringify(draft)!==signature)return;revisions.set(date,d.revision);draft=next;images=prepared;controls();await cachePut('draft|'+date,{date,draft:structuredClone(draft)});say(date+' · 已恢复该日云端公告，可继续编辑'+detail)}else if(!d.found)say(date+' · 此日尚未发布，发布后单独归档');else if(revisions.get(date)!==d.revision)say(date+' · 本机草稿与云端版本不同，请先备份并读取云端草稿');else say(date+' · 草稿可编辑；点击「预览已发布」查看当日发布记录')}catch(e){if(generation===dateGeneration)say(date+' · 使用本机草稿；'+e.message)}}
 async function changeDate(date,manual=true,saveCurrent=true){if(!dateOK(date)||pending||loadingDay)return;finishEditor();loadingDay=true;syncBusy();try{if(!viewer&&saveCurrent){try{await cachePut('draft|'+activeDate,{date:activeDate,draft:structuredClone(draft)})}catch{}}activeDate=date;dateGeneration++;const generation=dateGeneration;followToday=manual?false:followToday;if(viewer){const hashParams=new URLSearchParams(location.hash.slice(1));if(followToday)hashParams.delete('date');else hashParams.set('date',date);historyReplace(hashParams)}$('workDate').value=date;$('dateInfo').textContent=date===chinaToday()?'今天':date+' · 历史日期';revision=null;if(viewer){$('screen').removeAttribute('src');$('viewStatus').textContent=date+' · 正在查找';try{const c=await cacheGet('published|'+date);if(generation!==dateGeneration)return;if(c?.image){$('screen').src=c.image;revision=c.revision;$('viewStatus').textContent=date+' · 本机缓存'}}catch{}if(generation===dateGeneration)await pollOnce()}else await loadEditorDay(generation)}finally{loadingDay=false;syncBusy();updateDateLabel()}}
 $('workDate').onchange=()=>changeDate($('workDate').value);$('recordDates').onchange=()=>{const date=$('recordDates').value;if(date)changeDate(date)};function shiftDay(n){const d=new Date(activeDate+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);changeDate(d.toISOString().slice(0,10))}$('prevDay').onclick=()=>shiftDay(-1);$('nextDay').onclick=()=>shiftDay(1);$('today').onclick=()=>{followToday=true;changeDate(chinaToday(),false)};
 $('publish').onclick=async()=>{if(pending||loadingDay)return;finishEditor();if(updateOverflow())return say('画面内容有溢出，请先调整');if(draft.items.some(i=>i.type==='text'&&i.text.includes('【姓名】')))return say('请先选择姓名或修改占位文字');if(!connection){$('connect').click();return;}pending=true;$('publish').disabled=true;syncBusy();$('workDate').disabled=true;const publishControls=[...document.querySelectorAll('#editorSheet input,#editorSheet select,#editorSheet textarea,#editorSheet button,#dock button,#menuDialog button,#dateBar input,#dateBar select,#dateBar button')].filter(el=>!el.disabled);publishControls.forEach(el=>el.disabled=true);const date=activeDate;say('正在发布 '+date+' 的公告…');try{await document.fonts.ready;await loadImages();draw(false);const image=canvas.toDataURL('image/png');draw();if(!connection)throw Error('请先导入公告板编辑端连接文件');const d=await request('publish',{date,image,draft,expected:revisions.get(date)||null});revisions.set(date,d.revision);dirty=false;published=image;try{await cachePut('published|'+date,{date,image,revision:d.revision,updated:d.updated});await cachePut('draft|'+date,{date,draft:structuredClone(draft)})}catch{}say(date+' 发布成功 · 已按日期归档 · 接收端点击「刷新」后接收');await refreshDates()}catch(e){say('未发布：'+e.message)}finally{pending=false;$('publish').disabled=false;publishControls.forEach(el=>el.disabled=false);$('workDate').disabled=false;controls();syncBusy()}};
@@ -287,6 +287,56 @@ async function noticeArchiveNote(id,note){
   t.oncomplete=resolve;t.onerror=t.onabort=()=>reject(t.error||Error('记录已变化，请重新打开历史'));
  });
 }
+async function noticeArchiveMeta(row){
+ const database=await noticeArchiveDB();
+ await new Promise((resolve,reject)=>{
+  const t=database.transaction('meta','readwrite');t.objectStore('meta').put(row);
+  t.oncomplete=resolve;t.onabort=()=>reject(t.error);
+ });
+}
+async function noticeHistoryNote(row){
+ if(!row.remoteId||!row.notePending||row.scope!==scope())return;
+ const answer=await request('history-note',{id:row.remoteId,note:row.note,expected:row.remoteRevision});
+ if(!answer.revision)throw Error('未收到备注回执');
+ row.remoteRevision=answer.revision;delete row.notePending;await noticeArchiveMeta(row);
+}
+async function noticeHistoryRefresh(){
+ if(!connection||connection.role!=='editor')return;
+ const origin=connection;
+ const list=await noticeArchiveList(),byId=new Map(list.map(r=>[r.remoteId||r.revision,r]));
+ let start=0;
+ do{
+  if(connection!==origin)return;
+  const res=await request('history-list',{start});
+  if(connection!==origin||!Array.isArray(res.items))return;
+  for(const item of res.items){
+   const local=byId.get(item.id);
+   if(item.deleted){
+    if(local&&!local.notePending)await noticeArchiveDelete([local.id]);
+    continue;
+   }
+   if(local?.notePending){
+    if(local.remoteRevision===item.revision)await noticeHistoryNote(local);
+    else if(local.note!==item.note){
+     local.conflictNote=local.note;delete local.notePending;
+     local.note=item.note;local.remoteRevision=item.revision;
+     await noticeArchiveMeta(local);
+    }
+    else{local.remoteRevision=item.revision;delete local.notePending;await noticeArchiveMeta(local);}
+    continue;
+   }
+   if(local?.remoteRevision===item.revision)continue;
+   const row={...item,conflictNote:local?.conflictNote,id:local?.id||'cloud|'+scope()+'|'+item.id,scope:scope(),
+    remoteId:item.id,remoteRevision:item.revision,revision:item.id};
+   await noticeArchiveMeta(row);
+  }
+  start=res.next;
+ }while(Number.isInteger(start)&&start>0);
+}
+async function noticeHistoryRetry(){
+ if(connection?.role!=='editor')return;
+ for(const row of await noticeArchiveList())if(row.notePending)await noticeHistoryNote(row);
+}
 async function noticeArchiveList(){const database=await noticeArchiveDB();return new Promise((resolve,reject)=>{const r=database.transaction('meta').objectStore('meta').getAll();r.onsuccess=()=>resolve(r.result.filter(m=>m.scope===scope()).sort((a,b)=>b.savedAt.localeCompare(a.savedAt)||b.id.localeCompare(a.id)));r.onerror=()=>reject(r.error)})}
 async function noticeArchivePicture(id){const database=await noticeArchiveDB();return new Promise((resolve,reject)=>{const r=database.transaction('pictures').objectStore('pictures').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function noticeArchiveDelete(ids){const database=await noticeArchiveDB();return new Promise((resolve,reject)=>{const t=database.transaction(['meta','pictures'],'readwrite');for(const id of ids){t.objectStore('meta').delete(id);t.objectStore('pictures').delete(id)}t.oncomplete=resolve;t.onerror=t.onabort=()=>reject(t.error)})}
@@ -312,21 +362,28 @@ async function publishBoard(){
   if(size>20000000)throw Error('本次发布约 '+noticeMB(size)+'，超过20 MB。请减少图片或缩小图片显示尺寸；草稿已保留');
   // Import the old daily cache before replacing it with the new publication.
   let archiveReady=true;try{await noticeArchiveMigrate()}catch{archiveReady=false}
-  const result=await request('publish',{date,...prepared,expected});revisions.set(date,result.revision);published=prepared.image;dirty=JSON.stringify(draft)!==signature;
+  const result=await request('publish',{date,...prepared,expected,archive:true,...window.NoticeWorkspace?.guard()});revisions.set(date,result.revision);published=prepared.image;dirty=JSON.stringify(draft)!==signature;
   let archived=false;try{await noticeArchivePut({scope:publicationScope,date,image:prepared.image,revision:result.revision,updated:result.updated});archived=true}catch{}
   let cached=true;try{await cachePut('published|'+date,{date,image:prepared.image,revision:result.revision,updated:result.updated});await cachePut('draft|'+date,{date,draft:structuredClone(draft)})}catch{cached=false}
-  say(date+' 发布成功 · '+(archived?'本机历史已保存':'本机历史保存失败，请立即导出公告图片备份')+(!cached?' · 草稿缓存失败，请导出草稿':'')+(!archiveReady?' · 旧缓存导入未完成':'')+' · 接收端点击「刷新」后接收');await refreshDates();
+  say(date+' 发布成功 · '+(archived?'本机历史已保存':'本机历史保存失败，请立即导出公告图片备份')+(!cached?' · 草稿缓存失败，请导出草稿':'')+(!archiveReady?' · 旧缓存导入未完成':'')+(result.archived===false?' · 云端历史未保存':'')+' · 接收端点击「刷新」后接收');await refreshDates();
  }catch(e){say('未发布：'+e.message)}finally{pending=false;locked.forEach(e=>e.disabled=false);controls();if(typeof syncBusy==='function')syncBusy()}
 }
 function noticeInstallLocalUI(){
  if(viewer)return;
  const css=document.createElement('style');css.textContent='#localArchiveDialog{width:min(94vw,900px);max-height:88dvh;overflow:auto}#localArchiveDialog .archiveBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}#archiveList{display:grid;gap:10px;margin:12px 0}.archiveRow{display:flex;align-items:center;gap:9px;border:1px solid #dce4dd;border-radius:8px;padding:10px;min-width:0}.archiveRow label{flex:1;min-width:0;overflow-wrap:anywhere;margin:0}.archiveRow input{width:auto!important}.archiveRow button{flex:none}.archiveRow .archiveDetail{flex:1;min-width:0;overflow-wrap:anywhere}.archiveRow label{display:block;font-size:14px;line-height:1.55}.archiveRow .archivePlan{color:#0b6045;font-weight:700}.archiveRow .archiveMemo{font-size:14px;color:#4d665a;margin-top:4px;white-space:pre-wrap}.archiveRow .archiveActions{display:flex;gap:6px;flex-wrap:wrap}.archiveRow .archiveActions button{width:auto;padding:6px 10px}.archiveRow .archiveTime{font-size:12px;color:#53675e;margin-top:4px}@media(max-width:640px){.archiveRow{align-items:stretch;flex-direction:column}.archiveRow .archiveActions button{flex:1;padding:4px}}#archivePicture{width:100%;max-height:55dvh;object-fit:contain;background:#eee}#archivePicture[hidden]{display:none}#archiveSummary,#archiveMessage{font-size:13px;line-height:1.6}#localArchiveDialog button{min-height:40px}';document.head.append(css);
  const target=$('menuDialog')?.querySelector('.menuActions')||$('export').parentElement;
- for(const [id,label] of [['clearBoard','清空当前画布'],['localArchive','本机发布历史']]){const b=document.createElement('button');b.id=id;b.textContent=label;target.append(b)}
- const dialog=document.createElement('dialog');dialog.id='localArchiveDialog';dialog.innerHTML='<div class="archiveBar"><h2 style="flex:1;margin:0">本机发布历史</h2><button id="archiveClose">关闭</button></div><p id="archiveSummary"></p><p>主公告、定时公告的历史图片和备注仅保存在当前浏览器。清除浏览器数据会丢失记录，重要画面请导出保存。</p><div class="archiveBar"><label>公告日期 <input id="archiveDate" type="date"></label><button id="archiveAllDates">全部日期</button><button id="archiveSelectAll">全选当前列表</button><button id="archiveDelete">删除所选</button></div><p id="archiveMessage" role="status"></p><img id="archivePicture" alt="本机历史公告预览" hidden><div id="archiveList"></div>';document.body.append(dialog);
+ for(const [id,label] of [['clearBoard','清空当前画布'],['localArchive','发布历史']]){const b=document.createElement('button');b.id=id;b.textContent=label;target.append(b)}
+ const dialog=document.createElement('dialog');dialog.id='localArchiveDialog';dialog.innerHTML='<div class="archiveBar"><h2 style="flex:1;margin:0">发布历史</h2><button id="archiveClose">关闭</button></div><p id="archiveSummary"></p><p>新发布的记录和备注仅在教师端共享。旧版记录保留在本机。恢复编辑会复制到当前画布，不会发布。</p><div class="archiveBar"><label>公告日期 <input id="archiveDate" type="date"></label><button id="archiveAllDates">全部日期</button><button id="archiveSelectAll">全选当前列表</button><button id="archiveDelete">删除所选</button></div><p id="archiveMessage" role="status"></p><img id="archivePicture" alt="本机历史公告预览" hidden><div id="archiveList"></div>';document.body.append(dialog);
  let rows=[],previewURL=null;
  function releasePreview(){if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;$('archivePicture').hidden=true;$('archivePicture').removeAttribute('src')}
- async function picture(row,exporting=false){try{const blob=await noticeArchivePicture(row.id);if(!blob)throw Error('本机画面不存在');if(exporting){download((row.plan?'定时公告_'+row.plan.start.replace(':','')+'_':'公告板_')+row.date+'_'+row.savedAt.replace(/[:.]/g,'-')+'.png',blob,'image/png');return}releasePreview();previewURL=URL.createObjectURL(blob);$('archivePicture').src=previewURL;$('archivePicture').hidden=false;$('archiveMessage').textContent='正在查看 '+archiveTitle(row)+(row.note?' · '+row.note:'');$('archivePicture').scrollIntoView({block:'nearest'})}catch(e){$('archiveMessage').textContent=e.message}}
+ async function picture(row,exporting=false){try{let blob=await noticeArchivePicture(row.id);
+  if(!blob&&row.remoteId&&row.scope===scope()){
+   const answer=await request('history-image',{id:row.remoteId});
+   if(!answer.image)throw Error('历史图片不可用');
+   blob=new Blob([Uint8Array.from(atob(answer.image.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/png'});
+   const db=await noticeArchiveDB();db.transaction('pictures','readwrite').objectStore('pictures').put(blob,row.id);
+  }
+  if(!blob)throw Error('画面不存在');if(exporting){download((row.plan?'定时公告_'+row.plan.start.replace(':','')+'_':'公告板_')+row.date+'_'+row.savedAt.replace(/[:.]/g,'-')+'.png',blob,'image/png');return}releasePreview();previewURL=URL.createObjectURL(blob);$('archivePicture').src=previewURL;$('archivePicture').hidden=false;$('archiveMessage').textContent='正在查看 '+archiveTitle(row)+(row.note?' · '+row.note:'');$('archivePicture').scrollIntoView({block:'nearest'})}catch(e){$('archiveMessage').textContent=e.message}}
  function archiveTitle(row){
   const plan=row.plan;
   return row.date+' · '+(plan?'定时公告 '+plan.start+'–'+plan.end+' · '+plan.label:row.legacy?'旧缓存':'主公告');
@@ -351,8 +408,19 @@ function noticeInstallLocalUI(){
    const view=document.createElement('button');view.textContent='查看';view.onclick=()=>picture(row);
    const exp=document.createElement('button');exp.textContent='导出';exp.onclick=()=>picture(row,true);
    const edit=document.createElement('button');
+   const restore=document.createElement('button');restore.textContent='恢复编辑';restore.hidden=!row.remoteId;
+   restore.onclick=async()=>{
+    if(!confirm('将该版本复制到当前画布？不会发布到教室。'))return;
+    const origin=connection,key=window.NoticeWorkspace.key();
+    try{
+     const r=await request('history-draft',{id:row.remoteId});
+     if(origin!==connection||key!==window.NoticeWorkspace.key())throw Error('日期或连接已切换');
+     await window.NoticeWorkspace.restoreCanvas(r.draft);dialog.close();
+    }catch(e){$('archiveMessage').textContent='恢复失败 · '+e.message}
+   };
    const paintNote=()=>{
-    memo.hidden=!row.note;memo.textContent=row.note?'备注 · '+row.note:'';
+    memo.hidden=!row.note&&row.conflictNote===undefined;
+    memo.textContent=(row.note?'备注 · '+row.note:'')+(row.conflictNote===undefined?'':'\n本机冲突副本 · '+(row.conflictNote||'（已清空）')+'，请核对后重新保存备注');
     edit.textContent=row.note?'改备注':'备注';
    };
    paintNote();
@@ -360,30 +428,39 @@ function noticeInstallLocalUI(){
     const entry=document.createElement('textarea');
     entry.setAttribute('aria-label','本机备注');entry.maxLength=120;entry.rows=2;
     entry.style.cssText='box-sizing:border-box;width:100%;min-height:66px;margin:6px 0;resize:vertical;font-size:16px';
-    entry.placeholder='仅保存在本机，不会发到教室（最多 120 字）';
+    entry.placeholder=row.remoteId?'教师端共享，不发到教室（最多120字）':'旧版记录仅存本机';
     entry.value=row.note||'';
     const save=document.createElement('button'),cancel=document.createElement('button');
     save.textContent='保存备注';cancel.textContent='取消';
-    const closeEditor=()=>{entry.remove();actions.replaceChildren(view,exp,edit);paintNote()};
+    const closeEditor=()=>{entry.remove();actions.replaceChildren(view,exp,edit,restore);paintNote()};
     cancel.onclick=closeEditor;
     save.onclick=async()=>{
      const note=entry.value.trim();
      entry.disabled=save.disabled=cancel.disabled=true;
      try{
-      await noticeArchiveNote(row.id,note);row.note=note;closeEditor();
-      $('archiveMessage').textContent=note?'本机备注已保存':'本机备注已清除';
+      row.note=note;delete row.conflictNote;
+      if(row.remoteId){
+       row.notePending=true;await noticeArchiveMeta(row);
+       try{await noticeHistoryNote(row);$('archiveMessage').textContent='教师备注已同步';}
+       catch(e){$('archiveMessage').textContent='本机已保留，未同步 · '+e.message;}
+      }else{await noticeArchiveNote(row.id,note);$('archiveMessage').textContent='旧版记录已保存到本机';}
+      closeEditor();
      }catch(err){$('archiveMessage').textContent='备注保存失败 · '+err.message}
      finally{entry.disabled=save.disabled=cancel.disabled=false}
     };
     memo.hidden=true;detail.append(entry);actions.replaceChildren(save,cancel);entry.focus();
    };
-   actions.append(view,exp,edit);detail.append(label,memo,time);div.append(detail,actions);list.append(div);
+   actions.append(view,exp,edit,restore);detail.append(label,memo,time);div.append(detail,actions);list.append(div);
   }
  }
  $('clearBoard').onclick=()=>{if(noticeBusy())return;if(typeof finishEditor==='function')finishEditor();checkpoint();draft={bg:draft.bg,items:[]};selected=null;images.clear();controls();save();$('menuDialog')?.close();say('当前画布已清空，可撤销；点击发布后教室端才会清空')};
- $('localArchive').onclick=async()=>{if(noticeBusy())return;$('menuDialog')?.close();dialog.showModal();releasePreview();$('archiveMessage').textContent='正在读取本机记录…';try{await noticeArchiveMigrate();await render();$('archiveMessage').textContent='删除只影响本机历史，不影响当前草稿和云端公告。'}catch(e){$('archiveMessage').textContent='读取失败：'+e.message}};
+ $('localArchive').onclick=async()=>{if(noticeBusy())return;$('menuDialog')?.close();dialog.showModal();releasePreview();$('archiveMessage').textContent='正在读取本机记录…';try{await noticeArchiveMigrate();let msg='删除历史不影响当前公告和草稿。';try{await noticeHistoryRefresh()}catch(e){msg='显示本机记录 · '+e.message}await render();$('archiveMessage').textContent=msg}catch(e){$('archiveMessage').textContent='读取失败：'+e.message}};
  $('archiveDate').onchange=()=>render().catch(e=>$('archiveMessage').textContent=e.message);$('archiveAllDates').onclick=()=>{$('archiveDate').value='';$('archiveDate').onchange()};$('archiveSelectAll').onclick=()=>{const boxes=[...$('archiveList').querySelectorAll('input')],all=boxes.every(b=>b.checked);boxes.forEach(b=>b.checked=!all)};
- $('archiveDelete').onclick=async()=>{const ids=[...$('archiveList').querySelectorAll('input:checked')].map(b=>b.value);if(!ids.length){$('archiveMessage').textContent='请先勾选要删除的记录';return}if(!confirm('删除选中的 '+ids.length+' 份本机历史？删除后无法恢复。云端公告与草稿不受影响。'))return;try{await noticeArchiveDelete(ids);releasePreview();await render();$('archiveMessage').textContent='已删除 '+ids.length+' 份本机历史'}catch(e){$('archiveMessage').textContent='删除失败：'+e.message}};
+ $('archiveDelete').onclick=async()=>{const ids=[...$('archiveList').querySelectorAll('input:checked')].map(b=>b.value);if(!ids.length){$('archiveMessage').textContent='请先勾选要删除的记录';return}if(!confirm('删除选中的 '+ids.length+' 份历史？已同步的记录也从其他教师设备的历史列表移除。当前公告与草稿不受影响。'))return;try{
+  for(const row of rows.filter(r=>ids.includes(r.id)&&r.remoteId)){
+   await request('history-hide',{id:row.remoteId,expected:row.remoteRevision});
+  }
+  await noticeArchiveDelete(ids);releasePreview();await render();$('archiveMessage').textContent='已删除 '+ids.length+' 份历史'}catch(e){$('archiveMessage').textContent='删除失败：'+e.message}};
  $('archiveClose').onclick=()=>dialog.close();dialog.addEventListener('close',releasePreview);
  $('publish').onclick=publishBoard;
 }
@@ -523,7 +600,7 @@ const INITIAL_STUDENTS=[];
 
 
 function renderLayers(){const list=$('layerList');if(!list)return;list.replaceChildren();[...draft.items].sort((a,b)=>a.y-b.y).forEach((i,index)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label','编辑：'+(i.type==='text'?i.text.slice(0,60)||'空白通知':'图片'));const n=document.createElement('span');n.className='index';n.textContent=String(index+1).padStart(2,'0');const t=document.createElement('span');t.className='excerpt';t.textContent=i.type==='text'?i.text.replace(/\n/g,' ')||'空白通知':'图片';const arrow=document.createElement('span');arrow.className='arrow';arrow.textContent='›';b.append(n,t,arrow);b.disabled=pending||loadingDay;b.onclick=()=>{if(pending||loadingDay)return;selected=i.id;controls();openEditor(false)};list.append(b)})}
-function syncEditor(){const i=current();if((i?.id||null)!==lastEditorId){lastEditorId=i?.id||null;textUndo=false;imageScaleUndo=null;window.dispatchEvent(new Event('notice-selection-reset'))}$('editorSheet').hidden=!i;$('browsePanel').hidden=!!i;document.body.classList.toggle('editing',!!i);document.body.classList.toggle('imageSelected',i?.type==='image');$('text').hidden=i?.type==='image';$('imageNote').hidden=i?.type!=='image';$('quickTools').hidden=i?.type==='image';$('editorTitle').textContent=i?.type==='image'?'编辑图片':'编辑通知';$('bold').setAttribute('aria-pressed',String(!!i?.bold));$('boardHint').textContent=i?'正在编辑的内容已框选，修改实时显示':'点画面里的内容，直接修改';updateOverflow()}
+function syncEditor(){const i=current();if((i?.id||null)!==lastEditorId){lastEditorId=i?.id||null;textUndo=false;imageScaleUndo=null;window.dispatchEvent(new Event('notice-selection-reset'))}$('editorSheet').hidden=!i;$('browsePanel').hidden=!!i;document.body.classList.toggle('editing',!!i);document.body.classList.toggle('imageSelected',i?.type==='image');$('text').hidden=i?.type==='image';$('imageNote').hidden=i?.type!=='image';$('quickTools').hidden=i?.type==='image';$('editorTitle').textContent=i?.type==='image'?'编辑图片':'编辑通知';$('bold').setAttribute('aria-pressed',String(!!i?.bold));if($('boardHint'))$('boardHint').textContent=i?'正在编辑的内容已框选，修改实时显示':'点画面里的内容，直接修改';updateOverflow()}
 function openEditor(focus=false){syncEditor();if(!current())return;$('editorBody').scrollTop=0;if(focus&&current().type==='text')$('text').focus({preventScroll:true})}
 function finishEditor(){const i=current();if(i?.type==='text'&&!i.text.trim()){draft.items=draft.items.filter(x=>x.id!==i.id);save()}selected=null;document.activeElement?.blur?.();$('quickTools').open=false;document.body.dataset.arrange='false';$('arrangeToggle').setAttribute('aria-pressed','false');controls()}
 function fitText(i){while(i.size>24&&i.y+height(i)>H-25)i.size=Math.max(24,i.size-2)}
@@ -1728,7 +1805,7 @@ for(const dialog of document.querySelectorAll('dialog')){
  }
  let lastAutoDraftAt=0,lastAutoDraftDate='',autoDraftBusy=false;
  async function autoSyncNoticeDraft(force=false){
-  if(document.hidden||autoDraftBusy||!connection)return;
+  if(document.hidden||autoDraftBusy||!connection||globalThis.NoticeWorkspace?.active())return;
   if(typeof pending!=='undefined'&&pending)return;
   if(typeof noticeBusy==='function'&&noticeBusy())return;
   if(typeof activeDate==='undefined'||typeof draft==='undefined'||typeof prepareCloudNoticeDraft!=='function')return;
@@ -1742,18 +1819,25 @@ for(const dialog of document.querySelectorAll('dialog')){
   const knownRev=(typeof revisions!=='undefined'?revisions.get(date):null)||meta?.revision||null;
   try{
    const d=await request('draft',{date});
-   if(connection!==origin||pending||revisions.get(date)!==base||activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+   if(globalThis.NoticeWorkspace?.active()||connection!==origin||pending||revisions.get(date)!==base||activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
    if(!d||!d.found||!d.revision)return;
-   if(base===d.revision&&meta?.revision===base&&meta.signature===curSig)return;
+   if(base===d.revision)return;
    const isClean=(typeof dirty!=='undefined'&&!dirty)||(meta&&meta.signature===curSig);
-   if(!isClean){
+   const ws=globalThis.NoticeWorkspace?.sync,key='day-'+date;
+   if(ws?.pending(key))return;
+   if(!isClean&&ws?.known(key)){
+    if(JSON.stringify(d.draft)!==curSig)await ws.copy(key,{date,draft,base:base||null},'普通公告更新前的草稿');
+   }else if(!isClean){
     if(!knownRev||d.revision!==knownRev){if(typeof say==='function')say(date+' · 云端已有更新草稿，可点「读取云端草稿」核对同步');}
     return;
    }
    const {next,prepared,detail}=await prepareCloudNoticeDraft(d,date);
-   if(connection!==origin||pending||revisions.get(date)!==base||activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
+   if(globalThis.NoticeWorkspace?.active()||connection!==origin||pending||revisions.get(date)!==base||activeDate!==date||(typeof dateGeneration!=='undefined'&&dateGeneration!==gen)||JSON.stringify(draft)!==curSig)return;
    revisions.set(date,d.revision);
-   if(JSON.stringify(next)===curSig){saveSyncedDraftMeta(date,d.revision,curSig);return;}
+   if(JSON.stringify(next)===curSig){
+    dirty=false;saveSyncedDraftMeta(date,d.revision,curSig);
+    await cachePut('draft|'+date,{date,draft:structuredClone(draft)});return;
+   }
    if(typeof checkpoint==='function')checkpoint();
    draft=next;
    if(typeof selected!=='undefined')selected=null;
@@ -1784,6 +1868,7 @@ for(const dialog of document.querySelectorAll('dialog')){
     }
    }
    if(action==='publish'&&res&&res.revision){
+    globalThis.NoticeWorkspace?.published();
     const pubDate=options.date||(typeof activeDate!=='undefined'?activeDate:'');
     if(pubDate&&options.draft)saveSyncedDraftMeta(pubDate,res.revision,JSON.stringify(options.draft));
     const todayStr=typeof chinaToday==='function'?chinaToday():'';
@@ -1969,9 +2054,11 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(document.hidden||!connection)return;
   fetchCrStatus(false);
   autoSyncNoticeDraft(force);
+  if(!crDialog.open)cfgLoaded=false;
  };
  window.__NB_CLASSROOM_BRIDGE__={
   getStatus:()=>latestStatus,
+  refreshDraft:()=>autoSyncNoticeDraft(true),
   refreshStatus:(manual=false)=>fetchCrStatus(manual),
   toast:(title,sub,variant,ms)=>showBannerToast(title,sub,variant,ms)
  };
@@ -1985,6 +2072,160 @@ for(const dialog of document.querySelectorAll('dialog')){
 })();
 
 // BEGIN NOTICE PREPUBLISH PLAN V140
+// Both editors share a small durable outbox. Each change carries the version the user
+// actually saw. A fresh list or a late response must never authorize a stale write.
+function createEditorSync(opts){
+ const {app,host,send,scope,keys,apply,label}=opts;
+ let dbPromise,timer,running,rerun=false,busy=false,error='',space='',generation=0;
+ let queue=new Map(),seen=new Map(),copies=[],ready,serial=Promise.resolve();
+ const uid=()=>crypto.randomUUID();
+ const btn=document.createElement('button');
+ btn.type='button';btn.id='editorSync';btn.title='草稿同步与冲突副本';
+ btn.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-height:22px;height:auto;max-width:100%;padding:2px 6px;font:600 11px/1.35 system-ui;white-space:nowrap;border-radius:7px;border:1px solid #b8d7c9;background:#f1faf5;color:#196647;cursor:pointer';
+ host.append(btn);
+ const dialog=document.createElement('dialog');
+ dialog.style.cssText='width:min(410px,92vw);max-height:80dvh;overflow:auto;box-sizing:border-box;border:1px solid #c8ded0;border-radius:14px;padding:18px;color:#173d30;background:white';
+ document.body.append(dialog);
+ function paint(){
+  btn.textContent=!scope()?'仅本机':copies.length?'有副本 '+copies.length:error?'同步重试':queue.size&&!navigator.onLine?'离线待传':busy?'同步中…':queue.size?'待同步':'已同步';
+  btn.style.color=error||copies.length?'#9b440e':'#196647';
+  btn.title=error||'草稿同步与冲突副本';
+ }
+ function panel(){
+  dialog.replaceChildren();
+  const add=(tag,txt,click)=>{const el=document.createElement(tag);el.textContent=txt;
+   if(click){el.type='button';el.onclick=click;el.style.cssText='margin:3px;padding:7px 10px;min-height:34px;font-size:13px';}
+   dialog.append(el);return el;};
+  add('strong','教师设备同步');
+  add('p',error||(!scope()?'请先连接教师端。':queue.size?'本机有修改等待上传。':'自动保存草稿，发布仍需手动确认。'));
+  add('button','立即同步',async()=>{try{await opts.manual?.();await flush();}catch(e){error=e.message;paint();}panel();});
+  add('button','关闭',()=>dialog.close());
+  for(const c of copies){
+   add('p',(label(c.key)||c.key)+' · '+new Date(c.time).toLocaleString()+' · '+c.reason);
+   add('button','导出副本',()=>{
+    const a=document.createElement('a');a.download='教师草稿副本-'+c.time+'.json';
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(c.value)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+   });
+   add('button','恢复到本机',async()=>{
+    if(!confirm('用该副本替换此项当前草稿？不会直接发布或计次。'))return;
+    try{await opts.restore(c.key,structuredClone(c.value));dialog.close();}catch(e){alert(e.message);}
+   });
+   add('button','移除副本',()=>{if(confirm('删除这份本机副本？')){copies=copies.filter(x=>x.id!==c.id);persist();panel();}});
+  }
+ }
+ btn.onclick=()=>{panel();dialog.showModal();};
+ function database(){
+  return dbPromise||=new Promise((resolve,reject)=>{
+   const req=indexedDB.open('teacher-outbox-v1',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('work');
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+ }
+ async function storage(id,value){
+  const db=await database();
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('work',value?'readwrite':'readonly'),store=tx.objectStore('work');
+   const req=value?store.put(value,id):store.get(id);
+   tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error);
+  });
+ }
+ function persist(){
+  paint();
+  const id=space,data=structuredClone({queue,seen,copies});
+  serial=serial.then(()=>storage(id,data)).catch(()=>{error='本机暂存失败，请导出备份';paint();});
+  return serial;
+ }
+ function init(){
+  const id=scope()?app+'|'+scope():'';
+  if(id===space&&ready)return ready;
+  const version=++generation;space=id;queue=new Map();seen=new Map();copies=[];error='';paint();
+  return ready=(async()=>{
+   if(!id)return;
+   try{
+    await serial;
+    const data=await storage(id);
+    if(version!==generation)return;
+    if(data){queue=data.queue;seen=data.seen;copies=data.copies;}
+   }catch{error='浏览器暂存不可用';}
+   paint();
+  })();
+ }
+ function later(ms=3500,read=false){clearTimeout(timer);timer=setTimeout(()=>flush(read),ms);}
+ function put(key,value,delay=3500){
+  if(!scope())return;
+  const captured=structuredClone(value),p=init(),ver=generation;
+  return p.then(()=>{
+   if(ver!==generation)return;
+   queue.set(key,{value:captured,change:uid(),expected:seen.get(key)||null});
+   later(delay);return persist();
+  });
+ }
+ async function copy(key,value,reason='同时修改 · 本机副本'){
+  await init();if(!space)return;
+  copies.unshift({key,value:structuredClone(value),time:Date.now(),reason,id:uid()});return persist();
+ }
+ async function flush(read=true){
+  clearTimeout(timer);
+  if(running){rerun=true;return running;}
+  if(!scope()){await init();paint();return;}
+  running=(async()=>{
+   await init();const ver=generation,origin=scope();
+   const valid=()=>origin===scope()&&ver===generation;
+   busy=true;error='';paint();
+   try{
+    const targets=await keys();
+    if(!valid())return;
+    for(const key of new Set([...queue.keys(),...(read?targets:[])])){
+     if(!valid())return;
+     try{
+      const job=queue.get(key);
+      if(job){
+       try{
+        const r=await send('workspace-save',{key,...job});
+        if(!valid())return;
+        if(!r.revision)throw Error('未收到保存版本');
+        seen.set(key,r.revision);
+        if(queue.get(key)===job)queue.delete(key);
+        else if(queue.has(key))queue.get(key).expected=r.revision;
+        await persist();
+        continue;
+       }catch(e){
+        if(e.status!==409||!valid())throw e;
+        const local=queue.get(key);
+        if(local){queue.delete(key);seen.set(key,null);await copy(key,local.value);}
+       }
+      }
+      if(!targets.includes(key)||queue.has(key)||!valid())continue;
+      const r=await send('workspace-read',{key,known:opts.always?.(key)?null:seen.get(key)||null});
+      if(!valid()||queue.has(key)||r.unchanged)continue;
+      if(!Object.hasOwn(r,'revision'))throw Error('未读到同步版本');
+      const result=await apply(key,r.value,r.revision,()=>valid()&&!queue.has(key));
+      if(!valid()||result===false||queue.has(key)||seen.get(key)===r.revision)continue;
+      seen.set(key,r.revision);await persist();
+     }catch(e){if(valid()){error=e.message;if(!e.status)break;}}
+    }
+   }catch(e){error=e.message;}
+   finally{busy=false;paint();}
+  })();
+  try{await running;}finally{
+   running=null;
+   if(rerun){rerun=false;later(100,true);}
+   else if(error&&queue.size&&navigator.onLine)later(30000);
+  }
+ }
+ async function reconnect(){
+  await init();if(!scope())return;await opts.before?.();await flush();
+ }
+ function resume(){if(!document.hidden){clearTimeout(resume.timer);resume.timer=setTimeout(()=>reconnect().catch(e=>{error=e.message;paint();}),300);}}
+ window.addEventListener('online',resume);window.addEventListener('focus',resume);
+ document.addEventListener('visibilitychange',()=>document.hidden?queue.size&&flush(false):resume());
+ window.addEventListener('pagehide',()=>{if(queue.size)flush(false);});
+ init();
+ return {put,copy,flush,resume,init,reconnect,pending:k=>queue.has(k),known:k=>seen.has(k),version:k=>seen.get(k)||null,adopt:(k,r)=>{seen.set(k,r);return persist();},
+  guard:k=>({workspaceExpected:seen.get(k)||null,workspaceChange:queue.get(k)?.change}),
+  queued:k=>queue.get(k)?.value,fail:msg=>{error=msg;paint();},reset:key=>{seen.delete(key);return persist();}};
+}
+
 // Simple & Zero-Squeeze Scheduled Notice Publisher (v1.4.0, shared by Desktop & Mobile Notice Editors)
 (function(){
  'use strict';
@@ -2210,7 +2451,10 @@ for(const dialog of document.querySelectorAll('dialog')){
   try{const r=JSON.parse(localStorage.getItem(LOCAL_SLOTS_KEY())||'{}');return r&&typeof r==='object'?r:{};}
   catch{return {};}
  }
- function writeLocalSlots(map){try{localStorage.setItem(LOCAL_SLOTS_KEY(),JSON.stringify(map));}catch{}}
+ function writeLocalSlots(map){
+  try{localStorage.setItem(LOCAL_SLOTS_KEY(),JSON.stringify(map));}catch{say('本机定时列表存储已满');}
+  if(!suppressPlans)sync.put('plans',map);
+ }
  function readLocalTemplates(){
   try{const r=JSON.parse(localStorage.getItem(LOCAL_TPLS_KEY())||'null');return Array.isArray(r)&&r.length?r:null;}
   catch{return null;}
@@ -2449,10 +2693,11 @@ for(const dialog of document.querySelectorAll('dialog')){
  const origSave=window.save;
  if(typeof origSave==='function'&&!origSave.__nbSlotWrapped){
   const wrappedSave=function(){
+   stageCanvas();
    if(!activeSlotId)return origSave.apply(this,arguments);
    dirty=true;
    const date=activeDate,sid=activeSlotId,value=structuredClone(draft);
-   cachePut('slotDraft|'+date+'|'+sid,{draft:value,date,slotId:sid,updated:new Date().toISOString()})
+   cacheSlot()
     .then(()=>{if(activeDate===date&&activeSlotId===sid&&document.getElementById('saved'))document.getElementById('saved').textContent='定时草稿已暂存本机';})
     .catch(()=>typeof say==='function'&&say('草稿保存失败'));
    if(typeof draw==='function')draw();
@@ -2544,7 +2789,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(!activeSlotId){
    try{await cachePut('draft|'+date,{date,draft:structuredClone(draft)});}catch{}
   }else{
-   try{await cachePut('slotDraft|'+date+'|'+activeSlotId,{date,slotId:activeSlotId,draft:structuredClone(draft),updated:new Date().toISOString()});}catch{}
+   try{await cacheSlot();}catch{}
   }
  }
 
@@ -2571,7 +2816,7 @@ for(const dialog of document.querySelectorAll('dialog')){
  }
 
  async function switchToSlot(slotId,targetDate=null){
-  if(switchingSlot||pending)return;
+  if(switchingSlot||pending||loadingSlot||loadingDayPair)return;
   if(targetDate&&targetDate!==activeDate&&typeof changeDate==='function'){
    await persistCurrentCanvas();
    activeSlotId=null;
@@ -2583,7 +2828,8 @@ for(const dialog of document.querySelectorAll('dialog')){
    await persistCurrentCanvas();
    const date=activeDate;
    if(slotId===null){
-    activeSlotId=null;
+    activeSlotId=null;activeSession++;slotChanged=false;slotReady=false;
+    document.getElementById('publish').disabled=false;renderChrome();
     let saved;
     try{saved=await cacheGet('draft|'+date);}catch{}
     const next=(saved&&validDraft(saved.draft))?saved.draft:blank(date);
@@ -2594,39 +2840,21 @@ for(const dialog of document.querySelectorAll('dialog')){
    const slot=getSlotsForDate(date).find(s=>s.id===slotId);
    if(!slot){activeSlotId=null;renderChrome();return;}
    activeSlotId=slot.id;
-   let saved;
-   try{saved=await cacheGet('slotDraft|'+date+'|'+slot.id);}catch{}
-   if(saved&&validDraft(saved.draft)){
-    await applyDraftToCanvas(saved.draft,'正在写定时公告：'+slot.startTime+'–'+slot.endTime+' '+slot.label);
-   }else if(slot.source==='cloud'&&connection){
-    await applyDraftToCanvas(makeBlankSlotDraft(date,slot),'正在读取这条定时公告的原有内容…');
-    try{
-     const d=await request('queue-draft',{id:slot.id});
-     if(activeSlotId===slot.id&&activeDate===date&&d.found&&validDraft(d.draft)){
-      await cachePut('slotDraft|'+date+'|'+slot.id,{date,slotId:slot.id,draft:structuredClone(d.draft)});
-      await applyDraftToCanvas(d.draft,'已打开定时公告：'+slot.startTime+'–'+slot.endTime+' '+slot.label);
-     }
-    }catch(e){
-     if(typeof say==='function')say('读取原有内容失败：'+e.message);
-    }
-   }else{
-    const fresh=makeBlankSlotDraft(date,slot);
-    try{await cachePut('slotDraft|'+date+'|'+slot.id,{date,slotId:slot.id,draft:structuredClone(fresh)});}catch{}
-    await applyDraftToCanvas(fresh,'写好内容后，点击「保存定时」按钮即可');
-   }
+   await openSlotBody(slot);
    renderChrome();
   }finally{
-   switchingSlot=false;
+   switchingSlot=false;sync.resume();
   }
  }
 
  // --- Publish Timed Notice (capture-phase hook on #publish) ---
  async function publishCurrentSlot(){
-  if(pending||!activeSlotId)return;
+  if(pending||!activeSlotId||switchingSlot||!slotReady||loadingSlot)return;
   const date=activeDate,sid=activeSlotId;
   const slots=getSlotsForDate(date);
   const cur=slots.find(s=>s.id===sid);
   if(!cur)return;
+  if((cur.revision||null)!==slotRevision){say('这条定时已变化，正在核对最新版本');sync.reconnect();return;}
   const start=cur.startTime,end=cur.endTime||addMinutesHHMM(start,15);
   if(!start||!end||start>=end){
    if(typeof say==='function')say('结束时间要比开始时间晚，请点「改时间」调整');
@@ -2651,7 +2879,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    draw(false);
    const image=canvas.toDataURL('image/png');
    draw();
-   const publicationScope=scope();
+   const publicationScope=scope(),source=structuredClone(draft);
    const res=await request('queue-save',{
     slot:{
      id:cur.id,
@@ -2665,9 +2893,7 @@ for(const dialog of document.querySelectorAll('dialog')){
      autoLock:cur.autoLock===true,
      enabled:true
     },
-    draft,
-    image,
-    ...(cur.source==='cloud'&&cur.revision?{expectedItemRevision:cur.revision}:{})
+    draft:source,image,archive:true,...sync.guard(canvasKey()),expectedItemRevision:slotRevision
    });
    if(!res.item?.revision)throw Error('没有收到保存回执，请刷新定时列表核对');
    const item=res.item;
@@ -2678,16 +2904,20 @@ for(const dialog of document.querySelectorAll('dialog')){
     archived=true;
    }catch{}
    if(res.item){
+    queueGeneration++;
     const idx=cloudQueue.findIndex(i=>i.id===res.item.id);
     if(idx>=0)cloudQueue[idx]=res.item;
     else cloudQueue.push(res.item);
     cloudQueueRev=res.queueRevision||cloudQueueRev;
     removeLocalSlotMeta(date,res.item.id);
-    try{await cachePut('slotDraft|'+date+'|'+res.item.id,{date,slotId:res.item.id,draft:structuredClone(draft)});}catch{}
+    slotRevision=res.item.revision;
+    slotChanged=JSON.stringify(source)!==JSON.stringify(draft);
+    if(slotChanged)stageCanvas();
+    try{await cacheSlot();}catch{}
    }
-   dirty=false;
+   dirty=slotChanged;sync.resume();
    renderChrome();
-   const feedback=archived?'本机历史已保存，教室联网后自动下载':'云端已保存，本机历史保存失败，请导出图片备份';
+   const feedback=res.archived===false?'云端历史未保存，请导出备份':archived?'本机历史已保存，教室联网后自动下载':'云端已保存，本机历史保存失败，请导出图片备份';
    if(typeof say==='function')say('已保存定时公告（'+start+'–'+end+'） · '+feedback);
    toast(archived?'✅ 定时公告已存好':'本机历史保存失败',item.label+'（'+start+'–'+end+'） · '+feedback,archived?'ok':'danger',5500);
    for(const ms of [3500,10000,25000]){
@@ -2716,7 +2946,9 @@ for(const dialog of document.querySelectorAll('dialog')){
  async function fetchCloudQueue(force=false){
   if(!connection)return;
   try{
+   const gen=++queueGeneration,origin=connection;
    const res=await request('queue-list',{known:force?null:cloudQueueRev,withSafeWindows:false});
+   if(gen!==queueGeneration||connection!==origin)return;
    if(res&&!res.unchanged&&Array.isArray(res.items)){
     cloudQueue=res.items;
     cloudQueueRev=res.revision||null;
@@ -2756,10 +2988,14 @@ for(const dialog of document.querySelectorAll('dialog')){
    const cur=cloudQueue.find(i=>i.id===id);
    const res=await request('queue-patch',{id,patch,...(cur?.revision?{expectedItemRevision:cur.revision}:{})});
    if(res.item){
+    queueGeneration++;
     const idx=cloudQueue.findIndex(i=>i.id===res.item.id);
     if(idx>=0)cloudQueue[idx]=res.item;
     else cloudQueue.push(res.item);
     cloudQueueRev=res.queueRevision||cloudQueueRev;
+    if(activeSlotId===id&&slotRevision===cur?.revision){
+     slotRevision=res.item.revision;await cacheSlot();
+    }
     removeLocalSlotMeta(res.item.date,res.item.id);
    }
    renderChrome();
@@ -2781,7 +3017,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   if(slot.source==='cloud'&&connection){
    queueBusy=true;
    try{
-    const res=await request('queue-delete',{id:slot.id});
+    const res=await request('queue-delete',{id:slot.id,expectedItemRevision:slot.revision});queueGeneration++;
     cloudQueue=cloudQueue.filter(i=>i.id!==slot.id);
     cloudQueueRev=res.queueRevision||cloudQueueRev;
    }catch(err){
@@ -2793,7 +3029,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   }
   removeLocalSlotMeta(slot.date,slot.id);
   if(activeSlotId===slot.id)await switchToSlot(null);
-  renderChrome();
+  renderChrome();sync.resume();
   if(mainDialog.open)renderPlanTab();
  }
 
@@ -3121,7 +3357,7 @@ for(const dialog of document.querySelectorAll('dialog')){
   mainDialog.showModal();
   if(connection){
    fetchCloudQueue(true);
-   fetchCloudTemplates(false);
+   fetchCloudTemplates(true);
    window.__NB_CLASSROOM_BRIDGE__?.refreshStatus?.(false);
   }
  }
@@ -3225,6 +3461,181 @@ for(const dialog of document.querySelectorAll('dialog')){
   }
  });
 
+  // Runs inside the timed editor. Each slot and the main canvas have separate
+ // publication revisions, draft revisions, local histories and pending writes.
+ let slotRevision=null,slotReady=false,loadingSlot=false,loadingDayPair=false;
+ let suppressPlans=false,queueGeneration=0,activeSession=0,slotChanged=false;
+ const canvasKey=()=>activeSlotId?'slot-'+activeSlotId:'day-'+activeDate;
+ const canvasBase=()=>activeSlotId?slotRevision:revisions.get(activeDate)||null;
+ const canvasValue=()=>({date:activeDate,draft:structuredClone(draft),base:canvasBase()});
+ const subjectKey='notice-board-homework-subject-v1';
+ const host=isMobile?document.querySelector('.brand'):document.querySelector('body>header small');
+ if(isMobile)host.querySelector('small')?.remove();else host.textContent='';
+ host.style.display=isMobile?'block':'inline-flex';
+ const sync=createEditorSync({
+  app:'notice',host,scope:()=>connection?.role==='editor'?scope():'',
+  send:(action,data)=>request(action,data),
+  keys:()=>['plans','subject',...(!loadingSlot&&!loadingDayPair&&!pending?[canvasKey()]:[])],
+  always:key=>key===canvasKey(),
+  label:k=>k==='plans'?'定时计划':k==='subject'?'作业科目':k.startsWith('slot-')?'定时草稿 '+k.slice(10,18):'普通公告 '+k.slice(4),
+  apply:acceptRemote,
+  before:refreshNotices,manual:refreshNotices,
+  restore:async(key,value)=>{
+   if(key==='plans'||key==='subject'){await acceptRemote(key,value,null,()=>true);await sync.put(key,value);return;}
+   if(key!==canvasKey()&&!confirm('原草稿属于其他日期或时段。要将内容复制到当前画布吗？'))return;
+   await restoreCanvas(value.draft);
+  }
+ });
+ function stageCanvas(){
+  if(!connection||loadingSlot||loadingDayPair)return;
+  if(activeSlotId)slotChanged=true;
+  sync.put(canvasKey(),canvasValue());
+ }
+ function cacheSlot(){
+  if(!activeSlotId)return;
+  return cachePut('slotDraft|'+activeDate+'|'+activeSlotId,{...canvasValue(),slotId:activeSlotId,edited:slotChanged});
+ }
+ async function restoreCanvas(value){
+  const key=canvasKey(),current=JSON.stringify(draft);
+  const {next,prepared}=await prepareCloudNoticeDraft({draft:value,found:true},activeDate);
+  if(key!==canvasKey()||current!==JSON.stringify(draft)||pending)throw Error('画布已变化，请重试');
+  checkpoint();draft=next;images=prepared;selected=null;controls();save();say('已恢复到当前草稿，未发布');
+ }
+ async function acceptRemote(key,value,revision,valid){
+  if(key==='subject'){
+   const subject=document.getElementById('quickSubject');
+   if(!subject||document.activeElement===subject)return false;
+   if(!value){if(subject.value)await sync.put(key,{value:subject.value});return;}
+   subject.value=value.value;localStorage.setItem(subjectKey,value.value);return;
+  }
+  if(key==='plans'){
+   const local=readLocalSlots();
+   if(!value){if(Object.keys(local).length)await sync.put(key,local);return;}
+   if(!sync.known(key)&&Object.keys(local).length&&JSON.stringify(local)!==JSON.stringify(value)){
+    for(const [date,rows] of Object.entries(local)){
+     const target=value[date]||=[];
+     for(const row of rows)if(!target.some(t=>t.id===row.id)&&!cloudQueue.some(t=>t.id===row.id))target.push(row);
+    }
+    // A first merge must be based on the remote version just read.
+    await sync.adopt(key,revision);
+    await sync.put(key,value);
+   }
+   suppressPlans=true;
+   try{writeLocalSlots(value);}finally{suppressPlans=false;}
+   renderChrome();if(mainDialog.open&&activeModalTab==='plan')renderPlanTab();
+   return;
+  }
+  if(key!==canvasKey()||loadingDayPair||loadingSlot||switchingSlot||pending)return false;
+  if(!value)return;
+  if(value.base!==canvasBase())return;
+  const original=JSON.stringify(draft);
+  if(original===JSON.stringify(value.draft))return;
+  const ready=await prepareCloudNoticeDraft({draft:value.draft,found:true},activeDate);
+  if(!valid()||key!==canvasKey()||original!==JSON.stringify(draft)||pending||switchingSlot)return false;
+  if(!sync.known(key)&&dirty)await sync.copy(key,canvasValue(),'同步前本机内容');
+  if(!valid()||key!==canvasKey()||original!==JSON.stringify(draft))return false;
+  checkpoint();draft=ready.next;images=ready.prepared;selected=null;dirty=true;
+  controls();draw();
+  if(activeSlotId){slotChanged=true;await cacheSlot();}
+  else await cachePut('draft|'+activeDate,{date:activeDate,draft:structuredClone(draft)});
+  say('已获取另一设备的草稿，尚未发布');
+ }
+ async function openSlotBody(slot){
+  const sid=slot.id,date=activeDate,session=++activeSession,origin=connection;
+  const current=()=>session===activeSession&&sid===activeSlotId&&date===activeDate&&origin===connection;
+  loadingSlot=true;slotReady=false;slotRevision=null;slotChanged=false;
+  const pub=document.getElementById('publish');
+  pub.disabled=true;
+  try{
+   const saved=await cacheGet('slotDraft|'+date+'|'+sid).catch(()=>null);
+   if(!current())return;
+   const usable=saved&&validDraft(saved.draft);
+   const want=slot.revision||null;
+   let value=usable?saved.draft:makeBlankSlotDraft(date,slot);
+   let msg='正在编辑「'+slot.label+'」';
+   if(slot.source==='cloud'){
+    if(usable&&saved.base===want){slotRevision=want;slotChanged=!!saved.edited;}
+    else{
+     try{
+      const d=await request('queue-draft',{id:sid});
+      if(!current())return;
+      if(!d.found||!validDraft(d.draft)||d.revision!==want)throw Error('定时已变化，请刷新列表');
+      if(usable&&(saved.edited||saved.base===undefined)&&JSON.stringify(value)!==JSON.stringify(d.draft))
+       await sync.copy('slot-'+sid,{draft:value,date,base:saved.base||null},'旧定时草稿');
+      value=d.draft;slotRevision=d.revision;msg='已打开最新定时内容';
+     }catch(e){
+      msg='定时内容未核实，暂时不能发布 · '+e.message;
+      slotRevision=saved?.base||null;
+     }
+    }
+   }else slotChanged=!!saved?.edited;
+   if(!current())return;
+   let head;
+   const key='slot-'+sid;
+   await sync.init();
+   if(!current())return;
+   if(connection&&!sync.pending(key)){
+    try{
+     head=await request('workspace-read',{key});
+     if(!current()||sync.pending(key))return;
+     if(head.value&&head.value.base===slotRevision&&validDraft(head.value.draft)){
+      if(usable&&slotChanged&&!sync.known(key)&&JSON.stringify(head.value.draft)!==JSON.stringify(value))
+       await sync.copy(key,{date,draft:value,base:slotRevision},'同步前定时草稿');
+      value=head.value.draft;slotChanged=true;msg='已打开教师端定时草稿，尚未发布';
+     }
+    }catch(e){sync.fail(e.message);}
+   }
+   const prepared=await prepareCloudNoticeDraft({found:true,draft:value},date);
+   if(!current())return;
+   draft=prepared.next;images=prepared.prepared;history=[];selected=null;dirty=slotChanged;
+   controls();draw();say(msg);
+   slotReady=slot.source!=='cloud'||(slotRevision!==null&&slotRevision===want);
+   if(slotReady){
+    if(head&&Object.hasOwn(head,'revision'))await sync.adopt(key,head.revision);
+    await cacheSlot();
+   }
+  }finally{loadingSlot=false;pub.disabled=!slotReady;}
+ }
+ async function refreshNotices(){
+  noticeHistoryRetry().catch(e=>say("备注待同步 · "+e.message));
+  if(!connection||document.hidden||pending||switchingSlot||loadingDayPair)return;
+  await Promise.all([fetchCloudQueue(true),mainDialog.open&&activeModalTab!=='plan'?null:fetchCloudTemplates(true)]);
+  if(activeSlotId&&!switchingSlot&&!loadingSlot){
+   const item=getSlotsForDate(activeDate).find(t=>t.id===activeSlotId);
+   if(!item){
+    if(slotChanged)await sync.copy(canvasKey(),canvasValue(),'定时已被移除');
+    await switchToSlot(null);
+    say('该定时已删除或改期，已返回普通公告');
+   }else if(item.source==='cloud'&&(!slotReady||slotRevision!==item.revision)){
+    if(slotChanged)await sync.copy(canvasKey(),canvasValue(),'定时版本改变前的草稿');
+    await openSlotBody(item);
+    renderChrome();
+   }
+  }
+  if(!activeSlotId)await window.__NB_CLASSROOM_BRIDGE__?.refreshDraft?.();
+ }
+ const subject=document.getElementById('quickSubject');
+ subject?.addEventListener('input',()=>sync.put('subject',{value:subject.value}));
+ const oldChangeDate=changeDate;
+ changeDate=async function(date,manual=true,saveCurrent=true){
+  if(loadingSlot||loadingDayPair||pending||!dateOK(date))return;
+  if(activeSlotId){
+   await cacheSlot();activeSlotId=null;slotRevision=null;slotReady=false;activeSession++;
+   saveCurrent=false;renderChrome();document.getElementById('publish').disabled=false;
+  }
+  loadingDayPair=true;
+  try{await oldChangeDate(date,manual,saveCurrent);lastObservedDate=activeDate;}
+  finally{loadingDayPair=false;sync.resume();}
+ };
+ document.getElementById('refreshCloud')?.addEventListener('click',e=>{
+  if(!activeSlotId)return;
+  e.stopImmediatePropagation();e.preventDefault();sync.reconnect();
+ },true);
+ window.NoticeWorkspace={sync,restoreCanvas,inSlot:()=>!!activeSlotId||loadingSlot||switchingSlot,active:()=>!!activeSlotId||loadingSlot||switchingSlot||loadingDayPair,
+  guard:()=>sync.guard(canvasKey()),published:()=>sync.resume(),key:canvasKey};
+ document.getElementById('connectionFile')?.addEventListener('change',()=>setTimeout(sync.resume,1500));
+ setTimeout(sync.resume,950);
+
  window.__NB_PLAN_MODULE__={
   getSlotsForDate,
   getTemplates:()=>templates,
@@ -3237,7 +3648,7 @@ for(const dialog of document.querySelectorAll('dialog')){
  };
 
  renderChrome();
- setTimeout(()=>{if(connection){fetchCloudQueue(true);fetchCloudTemplates(false);}},900);
+
 })();
 // END NOTICE PREPUBLISH PLAN V140
 
